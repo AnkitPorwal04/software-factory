@@ -1,0 +1,6 @@
+{
+  "base": "t06_monthly_totals",
+  "kind": "uncovered edge case",
+  "issue": null,
+  "note": "Gap months are filled only inside one year. The tests are untouched and never cross a year."
+}

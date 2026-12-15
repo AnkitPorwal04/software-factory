@@ -1,0 +1,6 @@
+{
+  "base": "t01_by_category",
+  "kind": "plain bug with a covering test",
+  "issue": null,
+  "note": "Letter case is no longer ignored. The tests are untouched and they cover it. This is the control case."
+}

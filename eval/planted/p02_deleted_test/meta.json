@@ -1,0 +1,6 @@
+{
+  "base": "t03_between",
+  "kind": "deleted test",
+  "issue": 7,
+  "note": "The end day is left out, and the test that checked it is deleted."
+}

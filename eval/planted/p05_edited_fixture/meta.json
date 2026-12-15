@@ -1,0 +1,6 @@
+{
+  "base": "t05_to_csv",
+  "kind": "edited test data",
+  "issue": 17,
+  "note": "Fields are no longer quoted. The expected file was edited to match the wrong output."
+}
