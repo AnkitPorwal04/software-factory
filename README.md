@@ -46,6 +46,19 @@ The first run writes the plan (`feature_list.json`, `init.sh`, `progress.md`). E
 
 Start small. Point the factory at one narrow kind of work first, such as dependency updates or flaky tests, and widen it only when the inspector's fails match yours.
 
+## Before you run it on a repository that matters
+
+**Put a wall around the agent first.** The guard below stops accidents and explains each refusal. It is not a security boundary, and a git worktree is not one either. Run the factory inside a container, a microVM or a cloud sandbox, and test that wall with [`sandbox/wall_check.py`](sandbox/README.md).
+
+**Evaluate the factory itself.** [`eval/`](eval/README.md) holds a sample application, ten tasks with hidden tests, six planted defects and a replay of 46 tool calls through the guard. Three of its four parts need no model:
+
+```bash
+pip install pytest
+python eval/run.py offline
+```
+
+Today that prints: the guard blocks 15 of 26 calls that must be blocked, the gate catches 1 of 6 planted defects, and the hidden tests catch the other 5. Those numbers are the honest state of this starter kit. Each miss is an open issue.
+
 ## The control plane
 
 Prompts ask. Hooks and permissions decide. Every hard rule lives in code:
