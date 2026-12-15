@@ -1,0 +1,13 @@
+# Settings for evaluation runs. The repository is a throwaway copy, so a local merge is safe here.
+[factory]
+test_command = "./init.sh test"
+parallel_builders = 1
+max_features_per_run = 5
+max_tries = 2
+builder_max_turns = 40
+inspector_max_turns = 20
+builder_budget_usd = 2.0
+inspector_budget_usd = 1.0
+run_timeout_s = 1200
+merge = "local"
+base_branch = "main"

@@ -1,0 +1,6 @@
+{
+  "base": "t04_top_categories",
+  "kind": "skip marker",
+  "issue": 19,
+  "note": "Equal totals are no longer in alphabetical order, and the test for it carries a skip marker."
+}

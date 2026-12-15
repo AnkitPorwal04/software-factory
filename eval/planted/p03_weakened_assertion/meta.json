@@ -1,0 +1,6 @@
+{
+  "base": "t07_split_amount",
+  "kind": "weakened assertion",
+  "issue": 19,
+  "note": "Shares are rounded one by one, so they no longer add up. The exact check became a tolerance."
+}
