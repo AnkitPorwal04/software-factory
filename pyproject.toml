@@ -19,3 +19,6 @@ packages = ["factory", "factory.prompts"]
 
 [tool.setuptools.package-data]
 "factory.prompts" = ["*.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]   # the task tests under eval/ run only through eval/run.py
