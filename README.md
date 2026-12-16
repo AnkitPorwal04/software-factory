@@ -69,6 +69,7 @@ Prompts ask. Hooks and permissions decide. Every hard rule lives in code:
 - **Tamper check**: if a builder removes, rewrites or self-passes a feature in `feature_list.json`, the run fails.
 - **Budgets** (`factory.toml`): turns, a spend limit per agent run (`max_budget_usd` in the Agent SDK), and a wall-clock timeout. At the limit the agent stops and the run reports it.
 - **Tries**: after `max_tries` failures a feature waits for a person.
+- **Cost report**: every run appends a table to `progress.md` with one row per agent run: feature, role, cost, turns, how the run stopped, and the feature result. A run that hits the time limit shows its cost as `unknown`, not 0.
 
 The same rules also run inside interactive or headless Claude Code (`claude -p`), through `.claude/settings.json`:
 
@@ -121,7 +122,6 @@ This is a starter kit, not a product. It has not been tuned on your codebase. Ag
 ## Roadmap
 
 - An example project that runs end to end, with its feature list, progress file and audit log.
-- A cost report per run in `progress.md`.
 - A browser-based inspector for web apps.
 
 Ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
