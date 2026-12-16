@@ -42,6 +42,10 @@ class RunResult:
     text: str
     cost: float
     structured: dict | None = None
+    role: str = ""
+    turns: int = 0
+    stop: str = ""  # "done", "error" or "time limit"
+    cost_known: bool = True
 
 
 async def run_agent(role: str, task: str, cwd: Path, cfg: Config, tools: list[str],
@@ -62,22 +66,60 @@ async def run_agent(role: str, task: str, cwd: Path, cfg: Config, tools: list[st
         hooks=build_hooks(audit, role, feature_id, read_only, cfg.allowed_registries),
         output_format=output_format,
     )
-    text, cost, structured, ok = "", 0.0, None, False
+    text, cost, structured, ok, turns, got_result = "", 0.0, None, False, 0, False
 
     async def consume():
-        nonlocal text, cost, structured, ok
+        nonlocal text, cost, structured, ok, turns, got_result
         async for msg in query(prompt=task, options=opts):
             if isinstance(msg, ResultMessage):
+                got_result = True
                 text = msg.result or ""
                 cost = msg.total_cost_usd or 0.0
                 structured = msg.structured_output
                 ok = not msg.is_error
+                turns = getattr(msg, "num_turns", 0) or 0
 
+    stop = "done"
     try:
         await asyncio.wait_for(consume(), timeout=cfg.run_timeout_s)
+        if not ok:
+            stop = "error"
     except asyncio.TimeoutError:
         text = f"{role} hit the time limit of {cfg.run_timeout_s}s"
-    return RunResult(ok, text, cost, structured)
+        stop = "time limit"
+    return RunResult(ok, text, cost, structured, role=role, turns=turns, stop=stop, cost_known=got_result)
+
+
+def cost_report(rows: list[tuple[str, RunResult, bool]]) -> str:
+    """A markdown table of what each agent run cost, for progress.md.
+
+    rows: (feature id, agent run, did the feature pass). A run that ended
+    without a result message (for example at the time limit) has no cost
+    figure from the SDK, so the table says "unknown" instead of 0.
+    """
+    stamp = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())
+    lines = [f"\n### Cost report {stamp}\n",
+             "| Feature | Role | Cost (USD) | Turns | Stop | Result |",
+             "|---|---|---|---|---|---|"]
+    total, unknown = 0.0, 0
+    for fid, r, passed in rows:
+        if r.cost_known:
+            total += r.cost
+            cost = f"{r.cost:.2f}"
+        else:
+            unknown += 1
+            cost = "unknown"
+        lines.append(f"| {fid} | {r.role} | {cost} | {r.turns} | {r.stop or 'done'} | {'PASS' if passed else 'FAIL'} |")
+    note = f" ({unknown} run(s) with unknown cost)" if unknown else ""
+    lines.append(f"\nTotal: {total:.2f} USD across {len(rows)} agent run(s){note}.\n")
+    return "\n".join(lines) + "\n"
+
+
+def write_cost_report(repo: Path, rows: list[tuple[str, RunResult, bool]]) -> None:
+    if not rows:
+        return
+    with (repo / "progress.md").open("a") as f:
+        f.write(cost_report(rows))
 
 
 def log_progress(repo: Path, line: str) -> None:
@@ -118,8 +160,13 @@ async def intake_and_plan(repo: Path, request: str, cfg: Config) -> None:
     log_progress(repo, f"PLAN wrote {len(feats)} features, all failing.")
 
 
-async def build_inspect_gate(repo: Path, feat: F.Feature, cfg: Config, sem: asyncio.Semaphore) -> tuple[str, bool, str, float]:
-    """Stations 03, 04 and 05 for one feature, in its own worktree."""
+async def build_inspect_gate(repo: Path, feat: F.Feature, cfg: Config, sem: asyncio.Semaphore,
+                             runs: list[RunResult] | None = None) -> tuple[str, bool, str, float]:
+    """Stations 03, 04 and 05 for one feature, in its own worktree.
+
+    Every agent run is appended to `runs` (when given) for the cost report.
+    """
+    runs = runs if runs is not None else []
     async with sem:
         wt = G.add_worktree(repo, feat.id, cfg.base_branch)
         spent = 0.0
@@ -133,6 +180,7 @@ async def build_inspect_gate(repo: Path, feat: F.Feature, cfg: Config, sem: asyn
             b = await run_agent("builder", task, wt, cfg, BUILD_TOOLS, feat.id,
                                 cfg.builder_max_turns, cfg.builder_budget_usd, read_only=False)
             spent += b.cost
+            runs.append(b)
             problems = F.check_no_tampering(before, F.load(wt))
             if problems:
                 return feat.id, False, "Feature list tampered: " + "; ".join(problems), spent
@@ -148,6 +196,7 @@ async def build_inspect_gate(repo: Path, feat: F.Feature, cfg: Config, sem: asyn
                                 feat.id, cfg.inspector_max_turns, cfg.inspector_budget_usd, read_only=True,
                                 output_format={"type": "json_schema", "schema": VERDICT_SCHEMA})
             spent += i.cost
+            runs.append(i)
             verdict = i.structured or _parse_verdict(i.text)
             if not verdict or verdict.get("verdict") != "pass":
                 reasons = "; ".join((verdict or {}).get("reasons", [])) or i.text[-800:]
@@ -194,7 +243,8 @@ async def run(repo: Path, request: str | None) -> int:
         print("Nothing to build: every feature passes or is out of tries.")
         return 0
     sem = asyncio.Semaphore(cfg.parallel_builders)
-    results = await asyncio.gather(*(build_inspect_gate(repo, f, cfg, sem) for f in todo))
+    runs: dict[str, list[RunResult]] = {f.id: [] for f in todo}
+    results = await asyncio.gather(*(build_inspect_gate(repo, f, cfg, sem, runs[f.id]) for f in todo))
 
     by_id = {f.id: f for f in feats}
     total = 0.0
@@ -209,6 +259,7 @@ async def run(repo: Path, request: str | None) -> int:
             G.git(repo, "branch", "-D", G.branch_for(fid), check=False)  # failed work never waits for review
         log_progress(repo, f"{'PASS' if ok else 'FAIL'} {fid}: {note.splitlines()[0]}")
         print(f"{'PASS' if ok else 'FAIL'} {fid}: {note.splitlines()[0]}")
+    write_cost_report(repo, [(fid, r, ok) for fid, ok, _, _ in results for r in runs[fid]])
     F.save(repo, feats)
     G.git(repo, "add", F.FILE, "progress.md", check=False)
     G.git(repo, "-c", "user.name=software-factory", "-c", "user.email=factory@localhost",
