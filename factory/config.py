@@ -11,6 +11,7 @@ from .guard import DEFAULT_REGISTRIES
 @dataclass
 class Config:
     test_command: str = "./init.sh test"   # the gate runs this. Exit 0 means pass.
+    gate_runs: int = 3                      # the gate runs the tests this many times; every run must pass
     parallel_builders: int = 3              # builders at the same time, each in its own worktree
     max_features_per_run: int = 3           # how many failing features one run picks up
     max_tries: int = 3                      # tries per feature before it waits for a person
