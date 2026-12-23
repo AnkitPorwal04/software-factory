@@ -128,11 +128,31 @@ def log_progress(repo: Path, line: str) -> None:
         f.write(f"- {stamp} {line}\n")
 
 
-def run_gate(cwd: Path, test_command: str) -> tuple[bool, str]:
-    """The gate is code, not an agent: run the tests, read the exit code."""
-    out = subprocess.run(test_command, shell=True, cwd=cwd, capture_output=True, text=True, timeout=1800)
-    tail = (out.stdout + out.stderr)[-2000:]
-    return out.returncode == 0, tail
+def run_gate(cwd: Path, test_command: str, runs: int = 1,
+             log_file: Path | None = None, feature_id: str = "") -> tuple[bool, str]:
+    """The gate is code, not an agent: run the tests, read the exit code.
+
+    With runs > 1 the tests run up to that many times. Every run must pass, so a
+    flaky pass cannot flip a feature to passing. The gate stops at the first failed
+    run. Each run is written to log_file (JSON lines) when one is given.
+    """
+    runs = max(1, int(runs))
+    tail = ""
+    for n in range(1, runs + 1):
+        out = subprocess.run(test_command, shell=True, cwd=cwd, capture_output=True, text=True, timeout=1800)
+        tail = (out.stdout + out.stderr)[-2000:]
+        ok = out.returncode == 0
+        if log_file is not None:
+            log_file.parent.mkdir(parents=True, exist_ok=True)
+            with log_file.open("a") as f:
+                f.write(json.dumps({"t": time.time(), "kind": "gate", "feature": feature_id,
+                                    "run": n, "of": runs, "passed": ok, "exit": out.returncode}) + "\n")
+        if not ok:
+            if n > 1:
+                tail = (f"Flaky: the tests passed {n - 1} of {n} runs, then failed. "
+                        "Check timing and shared test data.\n" + tail)
+            return False, tail
+    return True, tail
 
 
 # ---------------------------------------------------------------- stations
@@ -188,7 +208,8 @@ async def build_inspect_gate(repo: Path, feat: F.Feature, cfg: Config, sem: asyn
             if not G.has_changes(wt, cfg.base_branch):
                 return feat.id, False, "Builder made no change.", spent
 
-            passed, tail = run_gate(wt, cfg.test_command)
+            passed, tail = run_gate(wt, cfg.test_command, runs=cfg.gate_runs,
+                                    log_file=repo / ".factory" / "gate.jsonl", feature_id=feat.id)
             if not passed:
                 return feat.id, False, "Tests failed at the gate:\n" + tail, spent
 
