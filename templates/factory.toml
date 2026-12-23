@@ -1,6 +1,7 @@
 # Copy to the root of the repository the factory works on.
 [factory]
 test_command = "./init.sh test"   # the gate. Exit 0 means pass.
+gate_runs = 3                     # run the tests this many times at the gate; any failed run fails the feature
 parallel_builders = 3
 max_features_per_run = 3
 max_tries = 3
