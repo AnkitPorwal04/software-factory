@@ -22,9 +22,9 @@ This repository is the working code for the Blast Radius essay [Build a Software
 | 02 Plan | planner agent | done rules for each feature, `init.sh`, `progress.md` |
 | 03 Build | one builder agent per feature, each in its own git worktree | code, tests, a commit, a progress note |
 | 04 Inspect | a separate, read-only inspector agent | a `pass` or `fail` verdict with exact reasons |
-| 05 Gate | plain code, not an agent | runs your test command, then flips the feature to passing |
+| 05 Gate | plain code, not an agent | runs your test command `gate_runs` times (default 3), every run must pass, then flips the feature to passing |
 
-The builder never grades its own work. The gate is code, so no agent can talk its way past it.
+The builder never grades its own work. The gate is code, so no agent can talk its way past it. A flaky pass cannot sneak through either: one failed run fails the feature, and every run is logged to `.factory/gate.jsonl`.
 
 ## Quick start
 
