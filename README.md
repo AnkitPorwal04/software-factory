@@ -2,7 +2,8 @@
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
-[![Release](https://img.shields.io/github/v/tag/itguruhaseeb/software-factory?label=release)](CHANGELOG.md)
+[![Version 0.3.0](https://img.shields.io/badge/version-0.3.0-blue)](CHANGELOG.md)
+[![ci](https://github.com/itguruhaseeb/software-factory/actions/workflows/ci.yml/badge.svg)](https://github.com/itguruhaseeb/software-factory/actions/workflows/ci.yml)
 [![GitHub stars](https://img.shields.io/github/stars/itguruhaseeb/software-factory?style=social)](https://github.com/itguruhaseeb/software-factory/stargazers)
 
 An autonomous software factory with Claude, with the controls that make it safe to leave running.
@@ -98,10 +99,12 @@ Start small. Point the factory at one narrow kind of work first, such as depende
 The GitHub Action is one step:
 
 ```yaml
-- uses: itguruhaseeb/software-factory@v0
+- uses: itguruhaseeb/software-factory@main
   with:
     anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
 ```
+
+Pin `@main` to a commit id if you want every run to use the same version of the factory.
 
 [docs/deploy.md](docs/deploy.md) covers containers, protected branches, Bedrock and Vertex, and every setting in `factory.toml`.
 
