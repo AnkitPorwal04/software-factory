@@ -112,7 +112,7 @@ Pin `@main` to a commit id if you want every run to use the same version of the 
 
 - **Dashboards and scripts:** `factory status --json` and `.factory/last_run.json`.
 - **Chat:** set `FACTORY_WEBHOOK_URL` and every run posts its result. Slack and Teams incoming webhooks read it as is.
-- **CI:** exit code 0 means every built feature passed, 1 means a feature failed, 2 means the repository is not ready, 3 means the agent backend could not start. No try is used up on 2 or 3.
+- **CI:** exit code 0 means every built feature passed, 1 means a feature failed, 2 means the repository is not ready, 3 means the agent backend could not run: it is not installed, not signed in, or the model API is down. No try is used up on 2 or 3.
 - **Pull requests:** `factory pr-body <id>` prints the description with the done rules and what checked them.
 - **Your own agent runner:** `agent = "your_package.module:function"` in `factory.toml`. The guard and the audit log stay in front of it.
 

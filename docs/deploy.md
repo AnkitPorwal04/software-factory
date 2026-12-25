@@ -157,7 +157,7 @@ That writes `.claude/settings.json` and two hooks. The guard hook reads the allo
 | A request from a document | `factory run --request-file PRD.md` |
 | Your own agent runner | `agent = "package.module:function"`: an async function that takes a `factory.agents.AgentJob` and returns a `RunResult` |
 
-Exit codes of `factory run`: 0 every built feature passed (or there was nothing to build), 1 at least one feature failed, 2 the repository or the settings are not ready, 3 the agent backend could not start. On 2 and 3 no feature is charged a try.
+Exit codes of `factory run`: 0 every built feature passed (or there was nothing to build), 1 at least one feature failed, 2 the repository or the settings are not ready, 3 the agent backend could not run (not installed, not signed in, no credit left, or the model API cannot be reached or is overloaded). On 2 and 3 no feature is charged a try, so a CI job can run again later and lose nothing. A request that the API rejects for its content, such as a prompt that is too long, is a failed try like any other.
 
 ## Settings (`factory.toml`)
 

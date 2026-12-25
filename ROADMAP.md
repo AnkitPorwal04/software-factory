@@ -6,12 +6,17 @@ This file says what is planned and in what order. Each item links to an issue wh
 
 ## Now (0.4)
 
-- **A live-model evaluation run for each release.** Run `eval/run.py line` on the ten tasks and publish success, false acceptance, cost and time in `eval/RESULTS.md`.
 - **Work with a fully protected base branch.** Keep the run log and the tries on a state branch that the factory owns, and open the plan as a pull request, so nothing but reviewed pull requests lands on the base branch.
 - **Hidden tests as a gate setting.** A second test suite that no builder can read, copied in only at the gate. The eval kit shows it is the strongest check.
 - **Intake from issue trackers.** `factory intake` turns labeled GitHub issues into features with done rules (#12). Linear and Jira after that.
 - **Publish to PyPI** as `claude-software-factory`, and a container image on GHCR.
 - **Expected test ids at the gate** (#7): fail when a test that ran before did not run this time.
+
+## Needs a model key
+
+The project's own CI has no model key. Everything above is built and tested without one: scripted agents drive the line, and a fake Claude Code process drives the real Agent SDK.
+
+- **A live-model evaluation run for each release.** `python eval/run.py line --builder factory` runs the ten tasks and writes success, false acceptance, cost and time to a result file. If you have a key, run it and send the result file as a pull request. `eval/RESULTS.md` lists a run only when that run happened, with the date, the commit and who ran it.
 
 ## Next (0.5)
 

@@ -2,6 +2,10 @@
 
 All notable changes to this project are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may change behavior.
 
+## [Unreleased]
+
+Nothing yet.
+
 ## [0.3.0] - 2026-12-25
 
 The first release that was tested end to end as a whole line, with scripted agents, at up to 100 features in one run.
@@ -17,6 +21,7 @@ The first release that was tested end to end as a whole line, with scripted agen
 - Test leftovers (`__pycache__`, `.pytest_cache`, `node_modules`) could be committed into a feature branch.
 - The gate blocked the event loop, so builders did not run in parallel while a gate ran.
 - The package version was `0.1.0` in code and `0.2.0` in `pyproject.toml`.
+- **A CLI that was not signed in looked like a failed feature.** With no key and no sign-in, the Claude Code CLI ends the run with an error and no HTTP status. The planner reported a bad feature list, and a build would have used up a try for each feature. The run now stops with exit code 3 and says what to fix. The same holds when the account has no credit left, or when the API cannot be reached or is overloaded (statuses 408, 409, 429, 5xx, 529). A request that the API rejects for its content (status 400) is still a failed try.
 
 ### Added
 
@@ -37,7 +42,8 @@ The first release that was tested end to end as a whole line, with scripted agen
 - **Exit codes**: 0 passed, 1 a feature failed, 2 not ready, 3 the agent backend is not available. No try is used up on 2 or 3.
 - `factory.toml` is checked on load: wrong types and values give a clear error, unknown keys give a warning.
 - New settings: `gate_timeout_s`, `diff_checks`, `remote`, `agent`, `agent_script`, `allowed_hosts`, `protected_paths`, `fixture_paths`.
-- End-to-end tests of the whole line (`tests/test_e2e.py`). 79 tests in total.
+- End-to-end tests of the whole line (`tests/test_e2e.py`).
+- **Tests of the Claude Agent SDK path with no model and no key** (`tests/test_claude_backend.py`). The real SDK runs against a fake Claude Code process (`tests/fake_claude.py`), so the options of each station, the hooks as the SDK calls them, the guard's answer on the wire, the audit log, verdicts, refused credentials and time limits are all checked in CI. 92 tests in total.
 
 ### Changed
 
@@ -57,4 +63,5 @@ The first release that was tested end to end as a whole line, with scripted agen
 
 - First release with the Blast Radius essay: planner, parallel builders in git worktrees, the gate, the read-only inspector, guard hooks for the Agent SDK and for Claude Code.
 
+[Unreleased]: https://github.com/itguruhaseeb/software-factory/commits/main
 [0.3.0]: https://github.com/itguruhaseeb/software-factory/pull/28
