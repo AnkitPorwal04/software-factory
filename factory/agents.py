@@ -83,6 +83,33 @@ async def run_agent(job: AgentJob) -> RunResult:
 
 # ------------------------------------------------------------------ Claude Agent SDK
 
+# HTTP statuses that say "not now", not "this run was wrong".
+_TRY_LATER = {408, 409, 429, 500, 502, 503, 504, 529}
+_SIGN_IN_WORDS = ("authentication error", "authentication_error", "invalid api key", "invalid x-api-key",
+                  "not logged in", "signed in", "/login", "oauth token")
+
+
+def api_failure(text: str, status: int | None, terminal: str | None) -> str | None:
+    """Why the model API could not be used at all, or None when the run itself failed.
+
+    A run that never reached the model says nothing about the feature, so it must
+    not use up a try. A request the API rejected for its content (status 400, for
+    example a prompt that is too long) is the run's own failure and stays one.
+    """
+    if status is None and terminal != "api_error":
+        return None
+    low = (text or "").lower()
+    if status in (401, 403) or any(word in low for word in _SIGN_IN_WORDS):
+        return ("The model API refused the credentials. Check ANTHROPIC_API_KEY (or your cloud provider settings), "
+                "or sign in to the Claude Code CLI.")
+    if "credit balance" in low:
+        return "The model account has no credit left."
+    if status in _TRY_LATER or status is None:
+        code = f" (status {status})" if status else ""
+        return f"The model API could not be reached or is overloaded{code}. Run again later."
+    return None
+
+
 async def _run_claude(job: AgentJob) -> RunResult:
     try:
         from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query
@@ -100,10 +127,10 @@ async def _run_claude(job: AgentJob) -> RunResult:
         hooks=build_hooks(job.audit_file, job.role, job.feature_id, job.read_only, policy=job.policy),
         output_format=job.output_format,
     )
-    text, cost, structured, ok, turns, got_result, api_status = "", 0.0, None, False, 0, False, None
+    text, cost, structured, ok, turns, got_result, api_status, terminal = "", 0.0, None, False, 0, False, None, None
 
     async def consume():
-        nonlocal text, cost, structured, ok, turns, got_result, api_status
+        nonlocal text, cost, structured, ok, turns, got_result, api_status, terminal
         async for msg in query(prompt=job.task, options=opts):
             if isinstance(msg, ResultMessage):
                 got_result = True
@@ -113,6 +140,7 @@ async def _run_claude(job: AgentJob) -> RunResult:
                 ok = not msg.is_error
                 turns = getattr(msg, "num_turns", 0) or 0
                 api_status = getattr(msg, "api_error_status", None)
+                terminal = getattr(msg, "terminal_reason", None)
 
     stop = "done"
     try:
@@ -126,9 +154,17 @@ async def _run_claude(job: AgentJob) -> RunResult:
         name = type(e).__name__
         if name in ("CLINotFoundError", "FileNotFoundError"):
             raise AgentUnavailable("The Claude Code CLI was not found. Run: npm install -g @anthropic-ai/claude-code") from e
-        text, stop = f"{job.role} run failed: {name}: {e}", "error"
-    if api_status in (401, 403):
-        raise AgentUnavailable("The model API refused the credentials. Check ANTHROPIC_API_KEY (or your cloud provider settings).")
+        # After an error result the CLI exits with a failure, and the SDK raises what the result already said.
+        api_status = api_status or getattr(e, "api_error_status", None)
+        terminal = terminal or getattr(e, "terminal_reason", None)
+        if not (got_result and not ok and name == "ResultError"):
+            text = f"{job.role} run failed: {name}: {e}"
+        ok, stop = False, "error"
+    if not ok:
+        reason = api_failure(text, api_status, terminal)
+        if reason:
+            said = f" The CLI said: {text.strip()[:300]}" if text.strip() else ""
+            raise AgentUnavailable(reason + said)
     return RunResult(ok, text, cost, structured, role=job.role, turns=turns, stop=stop, cost_known=got_result)
 
 

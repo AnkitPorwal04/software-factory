@@ -10,7 +10,7 @@ This file is for any AI agent, and any person who drives one, that changes softw
 
 ```bash
 pip install -e ".[test]"
-python -m pytest -q          # 81 tests, about one minute, no model needed
+python -m pytest -q          # 92 tests, about two minutes, no model needed
 python eval/run.py offline   # must end with: every result matches eval/expected_offline.json
 factory demo --clean         # must end with three features passing
 ```
@@ -20,11 +20,12 @@ factory demo --clean         # must end with three features passing
 - Work on a branch and open a pull request. Never push to `main`, and never replace single files on `main` through an API: CI runs on pull requests, and it is the only proof that the whole line still works.
 - Merge only when all six CI jobs are green: tests on three Python versions, package, action, docker.
 - One topic per pull request. Fill in the pull request template.
-- Add a line to `CHANGELOG.md` under a new version heading, and keep `README.md` and `docs/deploy.md` in step with any change to a command, a setting, a hook or a station.
+- Add a line to `CHANGELOG.md` under `## [Unreleased]`. The version number and a new version heading change only in a release pull request that the maintainer asked for. Keep `README.md` and `docs/deploy.md` in step with any change to a command, a setting, a hook or a station.
 
 ## Rules of the code
 
 - Hard rules live in code (`factory/guard.py`, `factory/diffcheck.py`, `factory/orchestrator.py`), never in prompts.
+- There is no model key in CI and none is needed. Test the Claude path with the fake process in `tests/fake_claude.py` (see `tests/test_claude_backend.py`): the real SDK runs, only the far end of its pipe is replaced.
 - A change to the line needs an end-to-end case in `tests/test_e2e.py`. The scripted agent backend (`agent = "scripted"`) makes that a few lines: see the helpers at the top of that file.
 - A change to the guard needs both sides: a call that is now blocked and a call that must still be allowed, in `tests/test_guard.py`. Add the case to `eval/guard_replay.jsonl` when it shows a new kind of call.
 - If a number in the offline eval moves, run `python eval/run.py offline --update`, and update the numbers in `README.md`, `eval/README.md` and `eval/RESULTS.md`. Say why in the pull request.
