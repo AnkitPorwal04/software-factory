@@ -1,0 +1,9 @@
+# Settings for the demo. The repository is a throwaway copy, so a local merge is safe here.
+[factory]
+test_command = "./init.sh test"
+gate_runs = 3
+parallel_builders = 3
+max_features_per_run = 3
+max_tries = 3
+merge = "local"
+base_branch = "main"

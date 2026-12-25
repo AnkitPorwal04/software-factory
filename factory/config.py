@@ -1,17 +1,26 @@
 """Factory settings, read from factory.toml in the target repo."""
 from __future__ import annotations
 
+import os
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 
-from .guard import DEFAULT_REGISTRIES
+from .guard import DEFAULT_FIXTURES, DEFAULT_HOSTS, DEFAULT_REGISTRIES, Policy
+
+FILE = "factory.toml"
+
+
+class ConfigError(Exception):
+    """factory.toml cannot be used as written. The message says which key and why."""
 
 
 @dataclass
 class Config:
     test_command: str = "./init.sh test"   # the gate runs this. Exit 0 means pass.
     gate_runs: int = 3                      # the gate runs the tests this many times; every run must pass
+    gate_timeout_s: int = 1800              # wall-clock limit for one run of the test command
+    diff_checks: bool = True                # the gate also reads the diff: removed tests, skip markers, changed test data
     parallel_builders: int = 3              # builders at the same time, each in its own worktree
     max_features_per_run: int = 3           # how many failing features one run picks up
     max_tries: int = 3                      # tries per feature before it waits for a person
@@ -23,13 +32,96 @@ class Config:
     model: str | None = None                # None uses the SDK default (the latest model)
     merge: str = "branch"                   # "branch": leave a branch for a PR. "local": merge into the base branch.
     base_branch: str = "main"
+    remote: str = "origin"                  # the remote that holds the review branches
+    agent: str = "claude"                   # "claude", "scripted", or "package.module:function" for your own runner
+    agent_script: str | None = None         # the script file for agent = "scripted"
     allowed_registries: list[str] = field(default_factory=lambda: list(DEFAULT_REGISTRIES))  # package hosts installs may use
+    allowed_hosts: list[str] = field(default_factory=lambda: list(DEFAULT_HOSTS))            # hosts a command may send data to
+    protected_paths: list[str] = field(default_factory=list)                                 # extra globs no agent may write
+    fixture_paths: list[str] = field(default_factory=lambda: list(DEFAULT_FIXTURES))         # existing test data: read-only
+    warnings: list[str] = field(default_factory=list, repr=False, compare=False)
 
     @classmethod
     def load(cls, repo: Path) -> "Config":
-        path = repo / "factory.toml"
+        path = Path(repo) / FILE
         if not path.exists():
-            return cls()
-        raw = tomllib.loads(path.read_text()).get("factory", {})
-        known = {k: v for k, v in raw.items() if k in cls.__dataclass_fields__}
-        return cls(**known)
+            return cls()._with_env()
+        try:
+            raw = tomllib.loads(path.read_text())
+        except tomllib.TOMLDecodeError as e:
+            raise ConfigError(f"{FILE} is not valid TOML: {e}") from e
+        section = raw.get("factory", {})
+        if not isinstance(section, dict):
+            raise ConfigError(f"{FILE}: [factory] must be a table")
+        known_fields = {f.name: f for f in fields(cls) if f.name != "warnings"}
+        known, warnings = {}, []
+        if "factory" not in raw and raw:
+            warnings.append(f"{FILE} has no [factory] table, so every setting uses its default")
+        for key, value in section.items():
+            if key not in known_fields:
+                warnings.append(f"{FILE}: unknown key '{key}' is ignored")
+                continue
+            known[key] = _coerce(key, value, known_fields[key].type)
+        cfg = cls(**known)
+        cfg.warnings = warnings
+        cfg._validate()
+        return cfg._with_env()
+
+    def _with_env(self) -> "Config":
+        """FACTORY_AGENT and FACTORY_AGENT_SCRIPT override the file, for demos and CI smoke tests."""
+        if os.environ.get("FACTORY_AGENT"):
+            self.agent = os.environ["FACTORY_AGENT"]
+        if os.environ.get("FACTORY_AGENT_SCRIPT"):
+            self.agent_script = os.environ["FACTORY_AGENT_SCRIPT"]
+        return self
+
+    def _validate(self) -> None:
+        if self.merge not in ("branch", "local"):
+            raise ConfigError(f'{FILE}: merge must be "branch" or "local", not "{self.merge}"')
+        for key in ("gate_runs", "parallel_builders", "max_features_per_run", "max_tries",
+                    "builder_max_turns", "inspector_max_turns", "run_timeout_s", "gate_timeout_s"):
+            if getattr(self, key) < 1:
+                raise ConfigError(f"{FILE}: {key} must be 1 or more")
+        for key in ("builder_budget_usd", "inspector_budget_usd"):
+            if getattr(self, key) <= 0:
+                raise ConfigError(f"{FILE}: {key} must be more than 0")
+        if not self.test_command.strip():
+            raise ConfigError(f"{FILE}: test_command is empty")
+
+    def policy(self, role: str = "", cwd: Path | str | None = None) -> Policy:
+        """The guard rules for one agent run."""
+        return Policy(
+            allowed_registries=self.allowed_registries,
+            allowed_hosts=self.allowed_hosts,
+            protected_paths=self.protected_paths,
+            fixture_paths=self.fixture_paths,
+            role=role,
+            cwd=str(cwd) if cwd else None,
+            base_ref=self.base_branch,
+            remotes=(self.remote,),
+        )
+
+
+def _coerce(key: str, value, annotation: str):
+    """Check one value against the field's type. TOML already gives typed values."""
+    kind = str(annotation)
+    ok = True
+    if kind.startswith("list"):
+        ok = isinstance(value, list) and all(isinstance(v, str) for v in value)
+        want = "a list of strings"
+    elif kind.startswith("bool"):
+        ok = isinstance(value, bool)
+        want = "true or false"
+    elif kind.startswith("int"):
+        ok = isinstance(value, int) and not isinstance(value, bool)
+        want = "a whole number"
+    elif kind.startswith("float"):
+        ok = isinstance(value, (int, float)) and not isinstance(value, bool)
+        value = float(value) if ok else value
+        want = "a number"
+    else:  # str or str | None
+        ok = isinstance(value, str)
+        want = "a string"
+    if not ok:
+        raise ConfigError(f"{FILE}: {key} must be {want}, not {value!r}")
+    return value

@@ -1,0 +1,8 @@
+.git
+.factory
+**/__pycache__
+*.egg-info
+dist
+build
+eval
+tests

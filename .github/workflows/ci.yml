@@ -1,0 +1,82 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install
+        run: pip install -e ".[test]"
+      - name: Unit tests and end-to-end tests
+        run: python -m pytest -q
+      - name: Offline evaluation
+        run: python eval/run.py offline
+      - name: Demo
+        run: factory demo --clean
+
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build a wheel and install it in a clean environment
+        run: |
+          pip wheel --no-deps -w dist .
+          python -m venv /tmp/venv
+          /tmp/venv/bin/pip install dist/*.whl
+          cd /tmp && /tmp/venv/bin/factory --version && /tmp/venv/bin/factory demo --clean
+
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Make a sample project
+        run: |
+          pip install .
+          factory demo --prepare-only --dir "$RUNNER_TEMP/project"
+      - name: Run the action with scripted agents
+        id: factory
+        uses: ./
+        with:
+          working-directory: ${{ runner.temp }}/project
+          agent: scripted
+          agent-script: ${{ github.workspace }}/factory/demo_project/script.json
+          request: "Totals for each category, entries between two days, and the largest categories."
+          open-pull-requests: "false"
+      - name: Check the result
+        working-directory: ${{ runner.temp }}/project
+        run: |
+          test "${{ steps.factory.outputs.exit-code }}" = "1"
+          factory status --json | python -c "import json,sys; d=json.load(sys.stdin); assert d['counts']['passing'] == 1, d['counts']"
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image and run the demo in it with no network
+        run: |
+          docker build -t software-factory .
+          docker run --rm --network none software-factory demo --clean

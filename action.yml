@@ -1,0 +1,126 @@
+name: "software-factory"
+description: "Run the software factory on this repository: build, test and inspect the next features, then open one pull request per passing feature."
+author: "Haseeb Afsar"
+branding:
+  icon: "package"
+  color: "blue"
+
+inputs:
+  request:
+    description: "Product request. Used only when feature_list.json does not exist yet."
+    required: false
+    default: ""
+  anthropic-api-key:
+    description: "Anthropic API key. Pass a secret. Leave empty when the job sets cloud provider variables itself."
+    required: false
+    default: ""
+  working-directory:
+    description: "The repository the factory works on."
+    required: false
+    default: "."
+  open-pull-requests:
+    description: "Push each passing factory/<id> branch and open a pull request for it."
+    required: false
+    default: "true"
+  push-run-log:
+    description: "Push the run log (progress.md, factory_state.json) to the base branch."
+    required: false
+    default: "true"
+  python-version:
+    description: "Python version for the factory."
+    required: false
+    default: "3.12"
+  node-version:
+    description: "Node.js version for the Claude Code CLI."
+    required: false
+    default: "22"
+  agent:
+    description: "Agent backend. Leave empty to use factory.toml. Use 'scripted' for a smoke test with no model."
+    required: false
+    default: ""
+  agent-script:
+    description: "Script file for the scripted backend."
+    required: false
+    default: ""
+
+outputs:
+  exit-code:
+    description: "0: every built feature passed. 1: at least one feature failed its gate or inspection."
+    value: ${{ steps.run.outputs.exit-code }}
+
+runs:
+  using: "composite"
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+    - uses: actions/setup-node@v4
+      if: inputs.agent != 'scripted'
+      with:
+        node-version: ${{ inputs.node-version }}
+    - name: Install the factory
+      shell: bash
+      env:
+        FACTORY_ACTION_PATH: ${{ github.action_path }}
+        FACTORY_AGENT: ${{ inputs.agent }}
+      run: |
+        python -m pip install --quiet "$FACTORY_ACTION_PATH"
+        if [ "$FACTORY_AGENT" != "scripted" ]; then
+          npm install --global --silent @anthropic-ai/claude-code
+        fi
+    - name: Set up the project
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        git config user.name "software-factory"
+        git config user.email "factory@users.noreply.github.com"
+        if [ -x ./init.sh ]; then ./init.sh setup; fi
+    - name: Run the factory
+      id: run
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        FACTORY_REQUEST: ${{ inputs.request }}
+        FACTORY_API_KEY: ${{ inputs.anthropic-api-key }}
+        FACTORY_AGENT: ${{ inputs.agent }}
+        FACTORY_AGENT_SCRIPT: ${{ inputs.agent-script }}
+      run: |
+        if [ -n "$FACTORY_API_KEY" ]; then export ANTHROPIC_API_KEY="$FACTORY_API_KEY"; fi
+        set +e
+        if [ -n "$FACTORY_REQUEST" ]; then
+          factory run --request "$FACTORY_REQUEST"
+        else
+          factory run
+        fi
+        code=$?
+        set -e
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        {
+          echo "### software-factory"
+          echo '```'
+          factory status || true
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+        if [ "$code" -ge 2 ]; then
+          echo "::error::The factory could not run (exit $code). See the log above."
+          exit "$code"
+        fi
+    - name: Open a pull request per passing feature
+      if: inputs.open-pull-requests == 'true'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        GH_TOKEN: ${{ github.token }}
+        FACTORY_PUSH_LOG: ${{ inputs.push-run-log }}
+      run: |
+        base="$(git symbolic-ref --short HEAD)"
+        if [ "$FACTORY_PUSH_LOG" = "true" ]; then
+          git push origin "HEAD:$base" || echo "::warning::The run log could not be pushed to $base. If the branch is protected, allow this workflow to push to it, or tries are not counted between runs."
+        fi
+        for b in $(git branch --list 'factory/*' --format='%(refname:short)'); do
+          git push --set-upstream origin "$b" --force-with-lease || continue
+          if [ "$(gh pr list --head "$b" --state open --json number --jq length 2>/dev/null || echo 0)" = "0" ]; then
+            factory pr-body "${b#factory/}" > "$RUNNER_TEMP/pr-body.md" || echo "Built, tested and inspected by software-factory." > "$RUNNER_TEMP/pr-body.md"
+            gh pr create --head "$b" --base "$base" --title "factory: ${b#factory/}" --body-file "$RUNNER_TEMP/pr-body.md" || true
+          fi
+        done

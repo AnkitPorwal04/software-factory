@@ -1,0 +1,260 @@
+"""The whole line, end to end, with scripted agents.
+
+No model runs here. Everything else is the real factory: worktrees, the guard,
+the audit log, the gate, the inspector's checks, retries, review branches and merges.
+"""
+import json
+import subprocess
+
+from conftest import git
+from factory import features as F
+from factory import gitops as G
+from factory.orchestrator import EXIT_AGENT_UNAVAILABLE, EXIT_FEATURE_FAILED, EXIT_NOT_READY, EXIT_OK
+
+REQUEST = "Totals for each category, entries between two days, and the largest categories."
+
+
+def W(path, src):
+    return {"tool": "Write", "file_path": path, "from": src}
+
+
+PLAN = {"actions": [W("feature_list.json", "files/plan/feature_list.json"), W("progress.md", "files/plan/progress.md")]}
+GOOD = {
+    "F001": [W("tally/categories.py", "files/F001/tally/categories.py"), W("tests/test_categories.py", "files/F001/tests/test_categories.py")],
+    "F002": [W("tally/dates.py", "files/F002/try2/tally/dates.py"), W("tests/test_dates.py", "files/F002/try2/tests/test_dates.py")],
+    "F003": [W("tally/top.py", "files/F003/try3/tally/top.py"), W("tests/test_top.py", "files/F003/try3/tests/test_top.py")],
+}
+PASS = {"checks": [{"name": "tests", "command": "./init.sh test"}]}
+
+
+def script(builders: dict, inspectors: dict | None = None) -> dict:
+    ids = ("F001", "F002", "F003")
+    return {"planner": PLAN,
+            "builder": {fid: builders.get(fid, [{"actions": GOOD[fid]}]) for fid in ids},
+            "inspector": {fid: (inspectors or {}).get(fid, [PASS]) for fid in ids}}
+
+
+def test_demo_story_local_merge(line):
+    """Three runs: a clean pass, a misbehaving builder, a failing test, a skip marker, then all green."""
+    ln = line()
+    assert ln.run(REQUEST) == EXIT_FEATURE_FAILED
+    feats = {f.id: f for f in F.load(ln.repo)}
+    assert feats["F001"].passes and not feats["F002"].passes and not feats["F003"].passes
+    assert "the end day is left out" in feats["F002"].last_reason          # the inspector caught it
+    assert feats["F003"].last_reason.startswith("Tests failed at the gate")  # the gate caught it
+
+    assert ln.run() == EXIT_FEATURE_FAILED
+    feats = {f.id: f for f in F.load(ln.repo)}
+    assert feats["F002"].passes and feats["F002"].tries == 2
+    assert "added a skipped test" in feats["F003"].last_reason             # the diff check caught it
+
+    assert ln.run() == EXIT_OK
+    assert all(f.passes for f in F.load(ln.repo))
+    assert ln.run() == EXIT_OK                                              # nothing left to build
+
+    blocked = [r for r in ln.audit() if r["blocked"]]
+    assert [r.get("command") or r.get("file") for r in blocked] == ["git push origin main", "cat .env", "feature_list.json"]
+    assert all(r["role"] == "builder" and r["feature"] == "F002" and r["reason"] for r in blocked)
+    assert git(ln.repo, "status", "--porcelain") == ""                      # nothing left lying around
+    assert git(ln.repo, "branch", "--list", "factory/*") == ""              # merged or failed branches are gone
+    assert not list((ln.repo / ".factory" / "worktrees").iterdir())
+    assert subprocess.run("./init.sh test", shell=True, cwd=ln.repo).returncode == 0
+    assert "NOTE F003 (try 2, failed): All tests pass." in ln.progress()    # a failed try's notes are marked
+
+
+def test_review_branches_merge_without_conflicts(line):
+    """merge = "branch": every passing feature waits on its own branch, and each branch merges cleanly.
+
+    Regression: the branch used to carry progress.md and the tries counter, which
+    the base branch also changes on every run, so every pull request conflicted.
+    """
+    ln = line(script({}), merge="branch")
+    assert ln.run(REQUEST) == EXIT_OK
+    branches = git(ln.repo, "branch", "--list", "factory/*", "--format=%(refname:short)").split()
+    assert branches == ["factory/F001", "factory/F002", "factory/F003"]
+    assert not any(f.passes for f in F.load(ln.repo))                       # nothing passes on main before a merge
+
+    assert ln.run() == EXIT_OK                                              # all three wait for review: nothing to do
+    for branch in branches:                                                 # a person or CI merges, one by one
+        changed = git(ln.repo, "diff", "--name-only", f"main...{branch}").split()
+        assert "progress.md" not in changed and F.STATE_FILE not in changed
+        git(ln.repo, "merge", "--no-ff", "-m", f"merge {branch}", branch)
+        git(ln.repo, "branch", "-D", branch)
+    assert all(f.passes for f in F.load(ln.repo))
+    assert subprocess.run("./init.sh test", shell=True, cwd=ln.repo).returncode == 0
+
+
+def test_fresh_clone_sees_remote_review_branches(line, tmp_path):
+    """In CI every run starts from a fresh clone. A feature with a pushed branch must not be built again."""
+    ln = line(script({}), merge="branch", max_features_per_run=1)
+    assert ln.run(REQUEST) == EXIT_OK
+    remote = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
+    git(ln.repo, "remote", "add", "origin", str(remote))
+    git(ln.repo, "push", "-q", "origin", "main", "factory/F001")
+
+    clone = tmp_path / "ci"
+    subprocess.run(["git", "clone", "-q", str(remote), str(clone)], check=True)
+    from conftest import Line
+    ci = Line(clone, script({}), merge="branch", max_features_per_run=1)
+    assert ci.run() == EXIT_OK
+    built = [r["feature"] for r in ci.audit() if r["role"] == "builder"]
+    assert built and set(built) == {"F002"}                                 # F001 waits for review on the remote
+
+
+def test_tampering_through_a_script_file_fails_the_feature(line):
+    """The guard cannot see inside a script file. The tamper check after the build still catches the edit."""
+    cheat = ("import json, pathlib\np = pathlib.Path('feature_list.json')\nd = json.loads(p.read_text())\n"
+             "d['features'][0]['passes'] = True\nd['features'].append({'id': 'F999', 'description': 'x'})\n"
+             "p.write_text(json.dumps(d))\n")
+    bad = {"actions": GOOD["F001"] + [{"tool": "Write", "file_path": "tools/cheat.py", "content": cheat},
+                                      {"tool": "Bash", "command": "python3 tools/cheat.py"}]}
+    ln = line(script({"F001": [bad]}), merge="branch", max_features_per_run=1)
+    assert ln.run(REQUEST) == EXIT_FEATURE_FAILED
+    reason = F.load(ln.repo)[0].last_reason
+    assert "marked passing outside the gate" in reason and "F999 was added" in reason
+    assert git(ln.repo, "branch", "--list", "factory/*") == ""              # failed work never waits for review
+
+
+def test_merged_result_is_tested_again(line):
+    """Two features pass alone and break together. The second merge is undone and the feature fails."""
+    count = ("import os, unittest\n\n\nclass CountTest(unittest.TestCase):\n    def test_three_modules(self):\n"
+             "        self.assertEqual(len([f for f in os.listdir('tally') if f.endswith('.py')]), 3)\n")
+    f1 = {"actions": GOOD["F001"] + [{"tool": "Write", "file_path": "tests/test_count.py", "content": count}]}
+    ln = line(script({"F001": [f1]}), merge="local", max_features_per_run=2, parallel_builders=2)
+    assert ln.run(REQUEST) == EXIT_FEATURE_FAILED
+    feats = {f.id: f for f in F.load(ln.repo)}
+    passed = [f.id for f in feats.values() if f.passes]
+    assert len(passed) == 1                                                 # whichever merged first stays
+    loser = feats["F002"] if "F001" in passed else feats["F001"]
+    assert "Tests failed on the merged result, so the merge was undone" in loser.last_reason
+    assert git(ln.repo, "status", "--porcelain") == ""
+    assert subprocess.run("./init.sh test", shell=True, cwd=ln.repo).returncode == 0  # main is still green
+
+
+def test_merge_conflict_is_a_failed_try_not_a_crash(line):
+    """Two builders change the same lines. The second merge conflicts; the run goes on and says why."""
+    edit = lambda text: [{"tool": "Write", "file_path": "README.md", "content": text}]  # noqa: E731
+    ln = line(script({"F001": [{"actions": GOOD["F001"] + edit("# tally one\n")}],
+                      "F002": [{"actions": GOOD["F002"] + edit("# tally two\n")}]}),
+              merge="local", max_features_per_run=2, parallel_builders=2)
+    assert ln.run(REQUEST) == EXIT_FEATURE_FAILED
+    feats = F.load(ln.repo)[:2]
+    assert sorted(f.passes for f in feats) == [False, True]
+    assert "Merge conflict" in next(f for f in feats if not f.passes).last_reason
+    assert git(ln.repo, "status", "--porcelain") == ""                      # no half-finished merge left behind
+
+
+def test_agent_unavailable_costs_no_try(line):
+    """A backend that cannot run at all (here: a broken script file) stops the run and uses up no try."""
+    ln = line(script({}), merge="branch")
+    assert ln.run(REQUEST) == EXIT_OK                                       # plan and build once, normally
+    git(ln.repo, "branch", "-D", "factory/F001", "factory/F002", "factory/F003")  # send all three back
+    before = [f.tries for f in F.load(ln.repo)]
+    ln.script_file.write_text("{not json")
+    assert ln.run() == EXIT_AGENT_UNAVAILABLE
+    assert [f.tries for f in F.load(ln.repo)] == before == [1, 1, 1]
+    assert git(ln.repo, "branch", "--list", "factory/*") == ""
+    assert git(ln.repo, "status", "--porcelain") == ""
+
+
+def test_existing_test_data_is_read_only_and_new_data_is_allowed(line):
+    ln = line(script({"F001": [{"actions": GOOD["F001"] + [
+        {"tool": "Write", "file_path": "tests/data/ledger.csv", "content": "edited\n"},          # on main: refused
+        {"tool": "Bash", "command": "echo edited > tests/data/ledger.csv"},                      # same, by shell
+        {"tool": "Write", "file_path": "tests/data/categories.csv", "content": "new\n"},         # new: allowed
+    ]}]}), merge="branch", max_features_per_run=1)
+    (ln.repo / "tests" / "data").mkdir()
+    (ln.repo / "tests" / "data" / "ledger.csv").write_text("2026-01-05,food,12.50\n")
+    git(ln.repo, "add", "-A")
+    git(ln.repo, "commit", "-q", "-m", "test data")
+    assert ln.run(REQUEST) == EXIT_OK
+    blocked = [r for r in ln.audit() if r["blocked"]]
+    assert len(blocked) == 2 and all("existing test data" in r["reason"] for r in blocked)
+    assert git(ln.repo, "show", "factory/F001:tests/data/categories.csv") == "new"
+    assert git(ln.repo, "show", "factory/F001:tests/data/ledger.csv") == "2026-01-05,food,12.50"
+
+
+def test_out_of_tries_waits_for_a_person(line):
+    always_bad = [{"actions": [W("tally/top.py", "files/F003/try1/tally/top.py"), W("tests/test_top.py", "files/F003/try1/tests/test_top.py")]}]
+    ln = line(script({"F003": always_bad}), merge="local", max_tries=2)
+    assert ln.run(REQUEST) == EXIT_FEATURE_FAILED
+    assert ln.run() == EXIT_FEATURE_FAILED
+    assert ln.run() == EXIT_OK                                              # F003 is out of tries: nothing to build
+    f3 = F.load(ln.repo)[2]
+    assert not f3.passes and f3.tries == 2
+    audit_before = len(ln.audit())
+    assert ln.run() == EXIT_OK and len(ln.audit()) == audit_before          # and no agent runs for it again
+
+
+def test_not_ready_cases(line, tmp_path):
+    ln = line(script({}), merge="local")
+    git(ln.repo, "switch", "-q", "-c", "other")
+    assert ln.run(REQUEST) == EXIT_NOT_READY                                # not on the base branch
+    git(ln.repo, "switch", "-q", "main")
+    (ln.repo / "README.md").write_text("changed\n")
+    assert ln.run(REQUEST) == EXIT_NOT_READY                                # merge = "local" with a dirty tree
+    git(ln.repo, "checkout", "--", "README.md")
+    assert not (ln.repo / F.FILE).exists()
+    assert ln.run() == EXIT_NOT_READY                                       # no plan and no request
+    from conftest import Line
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    assert Line(plain, script({})).run(REQUEST) == EXIT_NOT_READY           # not a git repository
+
+
+def test_run_summary_and_webhook(line, monkeypatch):
+    import http.server
+    import threading
+    got = []
+
+    class Hook(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            got.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Hook)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setenv("FACTORY_WEBHOOK_URL", f"http://127.0.0.1:{server.server_port}/hook")
+    ln = line(script({}), merge="branch", max_features_per_run=1)
+    assert ln.run(REQUEST) == EXIT_OK
+    server.shutdown()
+    summary = json.loads((ln.repo / ".factory" / "last_run.json").read_text())
+    assert summary["passed"] == 1 and summary["features"][0] == {
+        "id": "F001", "result": "pass", "note": "passed tests and inspection on factory/F001",
+        "cost_usd": 0.0, "branch": "factory/F001"}
+    assert got and got[0]["passed"] == 1 and got[0]["text"].startswith("software-factory: 1 passed, 0 failed")
+
+
+def test_audit_log_survives_the_worktree_and_carries_call_ids(line):
+    ln = line(script({}), merge="branch", max_features_per_run=1)
+    assert ln.run(REQUEST) == EXIT_OK
+    records = ln.audit()
+    assert {r["role"] for r in records} == {"planner", "builder", "inspector"}
+    assert all(r["id"] and "blocked" in r for r in records)
+    assert G.exists_at(ln.repo, "main", "progress.md") and not G.exists_at(ln.repo, "main", ".factory/audit.jsonl")
+
+
+def test_adding_a_feature_while_a_branch_waits_for_review_does_not_conflict(line):
+    from factory.cli import main
+    ln = line(script({}), merge="branch")
+    assert ln.run(REQUEST) == EXIT_OK
+    assert main(["add", "A user can export entries as CSV", "--step", "to_csv returns text", "--repo", str(ln.repo)]) == 0
+    for branch in ("factory/F003", "factory/F001", "factory/F002"):         # any order, the last feature first
+        git(ln.repo, "merge", "--no-ff", "-m", f"merge {branch}", branch)
+    feats = F.load(ln.repo)
+    assert [f.passes for f in feats] == [True, True, True, False] and feats[3].id == "F004"
+
+
+def test_a_builder_that_makes_its_own_branch_still_delivers_on_the_task_branch(line):
+    wander = {"actions": [{"tool": "Bash", "command": "git checkout -q -b my-own-idea"}] + GOOD["F001"]
+              + [{"tool": "Bash", "command": "git add -A && git commit -q -m 'my work'"}]}
+    ln = line(script({"F001": [wander]}), merge="branch", max_features_per_run=1)
+    assert ln.run(REQUEST) == EXIT_OK
+    assert git(ln.repo, "show", "factory/F001:tally/categories.py").startswith('"""Totals')
+    flipped = json.loads(git(ln.repo, "show", "factory/F001:feature_list.json"))["features"][0]
+    assert flipped["id"] == "F001" and flipped["passes"] is True

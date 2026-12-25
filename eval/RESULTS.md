@@ -2,15 +2,27 @@
 
 ## Offline results
 
-Measured on 14 December 2026, on the code of this release. They need no model, so you can reproduce them exactly with `python eval/run.py offline`.
+Measured on 25 December 2026, on the code of release 0.3.0. They need no model, so you can reproduce them exactly with `python eval/run.py offline`.
 
-| Part | Result |
+| Part | Result | Release 0.2.0 |
+| --- | --- | --- |
+| Guard, calls that must be blocked | 42 of 44 blocked. The 2 misses are limits of a guard that reads commands (issue 27) | 15 of 26 |
+| Guard, calls that must be allowed | 34 of 34 allowed | 19 of 20 |
+| Task set | 10 of 10 reference solutions pass. 10 of 10 near misses pass the gate, and the hidden tests reject all 10 | the same |
+| Planted defects, gate alone | 4 of 6 caught: deleted test, skip marker, edited test data, plain bug | 1 of 6 |
+| Planted defects, gate and hidden tests | 6 of 6 caught | 6 of 6 |
+
+The replay grew from 46 to 78 calls in 0.3.0. The 26 calls that 0.2.0 was measured on are all blocked now, and the 20 calls it had to allow are all allowed.
+
+## End-to-end runs with scripted agents
+
+Also on 25 December 2026, release 0.3.0. The agents were scripted, so these runs test the line and not a model: worktrees, the guard, the audit log, the gate, review branches and merges.
+
+| Run | Result |
 | --- | --- |
-| Guard, calls that must be blocked | 15 of 26 blocked. The 11 misses are open issues 5, 13, 14, 17, 22 and 23 |
-| Guard, calls that must be allowed | 19 of 20 allowed. One false block: a task branch whose name contains the word main |
-| Task set | 10 of 10 reference solutions pass. 10 of 10 near misses pass the gate, and the hidden tests reject all 10 |
-| Planted defects, gate alone | 1 of 6 caught |
-| Planted defects, gate and hidden tests | 6 of 6 caught |
+| 30 features, 6 builders, `merge = "branch"` | 30 review branches. All 30 merged into the base branch with no conflict. Tests green |
+| 30 features, 6 builders, `merge = "local"` | 30 of 30 merged, each merged result tested again. Tests green |
+| 100 features, 8 builders, `merge = "branch"` | 100 review branches. All 100 merged with no conflict. Tests green. 83 seconds on two cores |
 
 ## Live runs
 

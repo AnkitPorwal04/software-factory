@@ -1,0 +1,33 @@
+# Runs the factory on a schedule and opens one pull request per passing feature.
+# Keep this file at .github/workflows/factory.yml. It needs the ANTHROPIC_API_KEY secret.
+# Protect your base branch with required checks, so a person or CI merges, never the agent.
+name: software-factory
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      request:
+        description: "Product request (only used when feature_list.json does not exist)"
+        required: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: software-factory
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: itguruhaseeb/software-factory@v0
+        with:
+          request: ${{ inputs.request }}
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}

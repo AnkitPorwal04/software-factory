@@ -1,0 +1,40 @@
+{
+  "features": [
+    {
+      "id": "F001",
+      "category": "functional",
+      "description": "A user can get the total amount for each category",
+      "steps": [
+        "by_category(entries) in tally/categories.py returns a dict from category to total",
+        "Categories that differ only by letter case or by outer spaces are one category",
+        "The keys are lower case and in alphabetical order",
+        "An empty list gives an empty dict"
+      ],
+      "passes": false
+    },
+    {
+      "id": "F002",
+      "category": "functional",
+      "description": "A user can list the entries between two days",
+      "steps": [
+        "between(entries, start, end) in tally/dates.py returns the entries from start to end",
+        "Both ends are included",
+        "The order of the entries does not change",
+        "If start is after end, the function raises ValueError"
+      ],
+      "passes": false
+    },
+    {
+      "id": "F003",
+      "category": "functional",
+      "description": "A user can see the largest categories",
+      "steps": [
+        "top_categories(entries, n) in tally/top.py returns (category, total) pairs, largest total first",
+        "Categories with equal totals are in alphabetical order",
+        "If n is zero or negative, the result is an empty list",
+        "If n is larger than the number of categories, every category is returned"
+      ],
+      "passes": false
+    }
+  ]
+}
