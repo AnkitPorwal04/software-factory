@@ -57,7 +57,7 @@ pip install pytest
 python eval/run.py offline
 ```
 
-Today that prints: the guard blocks 15 of 26 calls that must be blocked, the gate catches 1 of 6 planted defects, and the hidden tests catch the other 5. Those numbers are the honest state of this starter kit. Each miss is an open issue.
+Today that prints: the guard blocks 18 of 26 calls that must be blocked and allows all 20 safe ones, the gate catches 1 of 6 planted defects, and the hidden tests catch the other 5. Those numbers are the honest state of this starter kit. Each miss is an open issue.
 
 ## The control plane
 

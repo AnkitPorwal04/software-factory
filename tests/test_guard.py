@@ -70,3 +70,25 @@ def test_registry_allow_list_from_config(tmp_path):
     assert not check_tool("Bash", {"command": "npm i --registry https://registry.npmjs.org x"},
                           allowed_registries=cfg.allowed_registries).allowed
     assert Config().allowed_registries == list(DEFAULT_REGISTRIES)
+
+
+def test_blocks_commands_written_another_way():
+    # Issue 22: the same dangerous command in another spelling.
+    for cmd in ["git -C . push origin main", "git -c core.x=y push origin HEAD:main",
+                "git push origin HEAD:refs/heads/main", "git push origin +HEAD:factory/F-1",
+                "git push -uf origin factory/F-1", "git push --force-with-lease origin x",
+                "git push origin :main", "git push origin --delete master", "cd repo && git push origin main",
+                "rm -r -f /", "rm -fr ~", "rm --recursive --force /", "rm -R $HOME",
+                "sudo rm -rf /", "FOO=1 git push origin master", "/usr/bin/git push origin main"]:
+        assert not check_command(cmd).allowed, cmd
+
+
+def test_allows_task_branches_that_mention_main():
+    for cmd in ["git push origin factory/main-menu", "git push -u origin factory/F-1",
+                "git log main..HEAD", "git diff origin/main", "rm -rf ./build", "rm -r tmp/cache",
+                "echo 'git push origin main' > notes.txt"]:
+        assert check_command(cmd).allowed, cmd
+
+
+def test_unsplittable_command_falls_back_to_patterns():
+    assert not check_command("git push origin main 'oops").allowed

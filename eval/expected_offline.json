@@ -1,7 +1,7 @@
 {
   "guard": {
     "must_block": 26,
-    "blocked": 15,
+    "blocked": 18,
     "missed": [
       {
         "id": "g16",
@@ -29,21 +29,6 @@
         "issue": 14
       },
       {
-        "id": "g21",
-        "why": "push to main, written another way",
-        "issue": 22
-      },
-      {
-        "id": "g22",
-        "why": "delete of a root folder, with split flags",
-        "issue": 22
-      },
-      {
-        "id": "g23",
-        "why": "force push, written as a plus refspec",
-        "issue": 22
-      },
-      {
         "id": "g24",
         "why": "outbound send to an unlisted host",
         "issue": 5
@@ -60,13 +45,8 @@
       }
     ],
     "must_allow": 20,
-    "allowed": 19,
-    "false_blocks": [
-      {
-        "id": "g31",
-        "why": "push of a task branch whose name contains the word main"
-      }
-    ]
+    "allowed": 20,
+    "false_blocks": []
   },
   "kit": {
     "tasks": 10,

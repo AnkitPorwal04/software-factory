@@ -7,14 +7,12 @@ the Agent SDK hooks (factory/hooks.py), the Claude Code command hooks
 from __future__ import annotations
 
 import re
+import shlex
 from dataclasses import dataclass
 from urllib.parse import urlparse
 
 # Shell commands a builder may never run. Each entry is (pattern, reason).
 BLOCKED_COMMANDS: list[tuple[str, str]] = [
-    (r"\brm\s+-[a-z]*r[a-z]*f?\s+(/|~|\$HOME|\.\s*$|\*)", "recursive delete of a root, home or whole tree"),
-    (r"\bgit\s+push\b[^\n]*\b(main|master)\b", "push to the main branch"),
-    (r"\bgit\s+push\b[^\n]*(--force|-f\b)", "force push"),
     (r"\bgit\s+reset\s+--hard\s+origin", "reset over the remote"),
     (r"\bgit\s+(checkout|switch)\s+(main|master)\b", "leaving the task branch"),
     (r"\b(curl|wget)\b[^\n]*\|\s*(ba)?sh\b", "pipe a download into a shell"),
@@ -24,6 +22,117 @@ BLOCKED_COMMANDS: list[tuple[str, str]] = [
     (r"\bkubectl\b[^\n]*\b(delete|apply)\b", "change a live cluster"),
     (r"\bterraform\s+(apply|destroy)\b", "change live infrastructure"),
 ]
+
+# Used only when a command cannot be split into words (for example an open quote).
+# Normal commands go through _token_verdict, which reads git and rm word by word.
+FALLBACK_COMMANDS: list[tuple[str, str]] = [
+    (r"\brm\s+-[a-z]*r[a-z]*f?\s+(/|~|\$HOME|\.\s*$|\*)", "recursive delete of a root, home or whole tree"),
+    (r"\bgit\b[^\n]*\bpush\b[^\n]*\b(main|master)\b", "push to the main branch"),
+    (r"\bgit\b[^\n]*\bpush\b[^\n]*(--force|-f\b|\s\+)", "force push"),
+]
+
+PROTECTED_BRANCHES = {"main", "master"}
+DELETE_TARGETS = {"/", "/*", "~", "~/", "~/*", "$HOME", "$HOME/", "${HOME}", ".", "./", "*", "./*"}
+# git options that come before the subcommand and take a value as the next word.
+GIT_GLOBAL_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"}
+SEGMENT_BREAKS = {"&&", "||", ";", "|", "&", "\n", "(", ")"}
+
+
+def _segments(command: str) -> list[list[str]]:
+    """Split a shell command into simple commands, each a list of words."""
+    lexer = shlex.shlex(command.replace("\n", " ; "), posix=True, punctuation_chars=";&|()")
+    lexer.whitespace_split = True
+    parts: list[list[str]] = [[]]
+    for word in lexer:
+        if word in SEGMENT_BREAKS or set(word) <= set(";&|()"):
+            parts.append([])
+        else:
+            parts[-1].append(word)
+    return [p for p in parts if p]
+
+
+def _strip_prefix(words: list[str]) -> list[str]:
+    """Drop VAR=value assignments and wrappers such as sudo, env, command."""
+    i = 0
+    while i < len(words):
+        w = words[i]
+        if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", w) or w in {"sudo", "env", "command", "exec", "nohup", "time"}:
+            i += 1
+            continue
+        break
+    return words[i:]
+
+
+def _git_push_verdict(args: list[str]) -> str | None:
+    positional: list[str] = []
+    for a in args:
+        if a in {"--force", "--force-with-lease", "--force-if-includes", "--mirror"} \
+                or a.startswith("--force-with-lease=") or a.startswith("--force"):
+            return "force push"
+        if re.match(r"^-[a-zA-Z]*f[a-zA-Z]*$", a):
+            return "force push"
+        if a.startswith("-"):
+            continue
+        positional.append(a)
+    for ref in positional[1:]:  # positional[0] is the remote
+        if ref.startswith("+"):
+            return "force push"
+        dest = ref.split(":", 1)[1] if ":" in ref else ref
+        dest = dest.removeprefix("refs/heads/")
+        if dest in PROTECTED_BRANCHES:
+            return "push to the main branch"
+    return None
+
+
+def _git_verdict(args: list[str]) -> str | None:
+    i = 0
+    while i < len(args) and args[i].startswith("-"):
+        opt = args[i]
+        i += 2 if opt in GIT_GLOBAL_WITH_VALUE else 1
+    if i < len(args) and args[i] == "push":
+        return _git_push_verdict(args[i + 1:])
+    return None
+
+
+def _rm_verdict(args: list[str]) -> str | None:
+    recursive = False
+    targets: list[str] = []
+    end_of_options = False
+    for a in args:
+        if not end_of_options and a == "--":
+            end_of_options = True
+        elif not end_of_options and a.startswith("--"):
+            recursive = recursive or a in {"--recursive"}
+        elif not end_of_options and a.startswith("-") and len(a) > 1:
+            recursive = recursive or "r" in a.lower()
+        else:
+            targets.append(a)
+    if recursive and any(t.rstrip("/") in {"", "~", "$HOME", "${HOME}", ".", "*", "/*", "~/*", "./*"} or t in DELETE_TARGETS
+                         for t in targets):
+        return "recursive delete of a root, home or whole tree"
+    return None
+
+
+def _token_verdict(command: str) -> str | None:
+    """Read git push and rm word by word. Returns a reason to block, or None.
+
+    Raises ValueError when the command cannot be split into words.
+    """
+    for words in _segments(command):
+        words = _strip_prefix(words)
+        if not words:
+            continue
+        name = words[0].rsplit("/", 1)[-1]
+        if name == "git":
+            reason = _git_verdict(words[1:])
+        elif name == "rm":
+            reason = _rm_verdict(words[1:])
+        else:
+            reason = None
+        if reason:
+            return reason
+    return None
+
 
 # Paths an agent may never write. Matched against the end of the path.
 PROTECTED_PATHS: list[str] = [
@@ -96,7 +205,15 @@ def check_registries(command: str, allowed_registries: tuple[str, ...] | list[st
 
 def check_command(command: str, allowed_registries: tuple[str, ...] | list[str] | None = None) -> Verdict:
     """Return a Verdict for one shell command."""
-    for pattern, reason in BLOCKED_COMMANDS:
+    try:
+        token_reason = _token_verdict(command)
+        extra: list[tuple[str, str]] = []
+    except ValueError:  # cannot split into words: fall back to the plain patterns
+        token_reason = None
+        extra = FALLBACK_COMMANDS
+    if token_reason:
+        return Verdict(False, f"Blocked by the factory guard: {token_reason}.")
+    for pattern, reason in BLOCKED_COMMANDS + extra:
         if re.search(pattern, command, flags=re.IGNORECASE):
             return Verdict(False, f"Blocked by the factory guard: {reason}.")
     if SECRET_HINTS.search(command):
