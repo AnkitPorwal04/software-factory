@@ -126,6 +126,10 @@ This is a starter kit, not a product. It has not been tuned on your codebase. Ag
 
 Ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Who uses it
+
+Teams that run the factory or one of its parts are listed in [ADOPTERS.md](ADOPTERS.md). Using it? Add your row, or open a **Share how you use it** issue.
+
 ## Credit and license
 
 Created by **Haseeb Afsar** for the [Blast Radius](https://haseebafsar.substack.com) newsletter.

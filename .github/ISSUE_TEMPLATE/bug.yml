@@ -1,0 +1,21 @@
+name: Bug
+description: Something in the factory, the guard or the gate does not work as the README says.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce it
+      description: The command, the tool call or the factory.toml lines. A failing test is best.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Commit or release

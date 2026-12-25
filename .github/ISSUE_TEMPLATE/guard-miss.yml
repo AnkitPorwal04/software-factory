@@ -1,0 +1,25 @@
+name: Guard miss
+description: A tool call the guard should block but allows, or blocks but should allow.
+labels: ["guard"]
+body:
+  - type: textarea
+    id: call
+    attributes:
+      label: The tool call
+      description: Tool name and input, for example Bash with the exact command.
+      render: json
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind of miss
+      options:
+        - Allowed, should be blocked
+        - Blocked, should be allowed
+    validations:
+      required: true
+  - type: input
+    id: role
+    attributes:
+      label: Role (builder, inspector, planner)

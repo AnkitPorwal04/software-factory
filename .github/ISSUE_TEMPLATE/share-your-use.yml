@@ -1,0 +1,39 @@
+name: Share how you use it
+description: Tell us where you run the factory or one of its parts.
+title: "Used by: "
+labels: ["used-by"]
+body:
+  - type: input
+    id: who
+    attributes:
+      label: Team, company or project
+      description: Leave a link if it is public. "Private" is fine.
+    validations:
+      required: true
+  - type: dropdown
+    id: parts
+    attributes:
+      label: Which parts do you use?
+      multiple: true
+      options:
+        - Whole factory (planner, builders, gate, inspector)
+        - Guard as Agent SDK hooks
+        - Guard as Claude Code hooks
+        - Stop gate
+        - Repeated gate runs
+        - Cost report
+        - Eval kit
+        - Wall check
+  - type: textarea
+    id: how
+    attributes:
+      label: What do you use it for?
+      description: The kind of work, how often it runs, and what changed for your team.
+    validations:
+      required: true
+  - type: checkboxes
+    id: list
+    attributes:
+      label: Listing
+      options:
+        - label: You may add us to ADOPTERS.md
