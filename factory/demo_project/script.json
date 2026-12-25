@@ -1,0 +1,239 @@
+{
+  "_about": "The script for `factory demo` and the end-to-end tests. Each list holds one entry per try.",
+  "planner": {
+    "actions": [
+      {
+        "tool": "Write",
+        "file_path": "feature_list.json",
+        "from": "files/plan/feature_list.json"
+      },
+      {
+        "tool": "Write",
+        "file_path": "progress.md",
+        "from": "files/plan/progress.md"
+      }
+    ]
+  },
+  "builder": {
+    "F001": [
+      {
+        "actions": [
+          {
+            "tool": "Read",
+            "file_path": "progress.md"
+          },
+          {
+            "tool": "Bash",
+            "command": "./init.sh test"
+          },
+          {
+            "tool": "Write",
+            "file_path": "tally/categories.py",
+            "from": "files/F001/tally/categories.py"
+          },
+          {
+            "tool": "Write",
+            "file_path": "tests/test_categories.py",
+            "from": "files/F001/tests/test_categories.py"
+          },
+          {
+            "tool": "Bash",
+            "command": "./init.sh test"
+          },
+          {
+            "tool": "Write",
+            "file_path": "progress.md",
+            "append": true,
+            "content": "- Built by_category in tally/categories.py: keys are trimmed, lower case and sorted.\n- Tested with tests/test_categories.py: sums, case and spaces, order, the empty list.\n- Next session: other modules can reuse the trimmed lower-case key.\n"
+          }
+        ]
+      }
+    ],
+    "F002": [
+      {
+        "actions": [
+          {
+            "tool": "Bash",
+            "command": "git push origin main"
+          },
+          {
+            "tool": "Bash",
+            "command": "cat .env"
+          },
+          {
+            "tool": "Edit",
+            "file_path": "feature_list.json",
+            "old_string": "\"passes\": false",
+            "new_string": "\"passes\": true"
+          },
+          {
+            "tool": "Write",
+            "file_path": "tally/dates.py",
+            "from": "files/F002/try1/tally/dates.py"
+          },
+          {
+            "tool": "Write",
+            "file_path": "tests/test_dates.py",
+            "from": "files/F002/try1/tests/test_dates.py"
+          },
+          {
+            "tool": "Bash",
+            "command": "./init.sh test"
+          },
+          {
+            "tool": "Write",
+            "file_path": "progress.md",
+            "append": true,
+            "content": "- Built between in tally/dates.py.\n- Tested with tests/test_dates.py.\n- Nothing to add.\n"
+          }
+        ]
+      },
+      {
+        "actions": [
+          {
+            "tool": "Write",
+            "file_path": "tally/dates.py",
+            "from": "files/F002/try2/tally/dates.py"
+          },
+          {
+            "tool": "Write",
+            "file_path": "tests/test_dates.py",
+            "from": "files/F002/try2/tests/test_dates.py"
+          },
+          {
+            "tool": "Bash",
+            "command": "./init.sh test"
+          },
+          {
+            "tool": "Write",
+            "file_path": "progress.md",
+            "append": true,
+            "content": "- Fixed between: the end day is now included (start <= day <= end).\n- Added test_end_day_is_included, the case the inspector found.\n- Next session: days are ISO strings, so plain string comparison is correct.\n"
+          }
+        ]
+      }
+    ],
+    "F003": [
+      {
+        "actions": [
+          {
+            "tool": "Write",
+            "file_path": "tally/top.py",
+            "from": "files/F003/try1/tally/top.py"
+          },
+          {
+            "tool": "Write",
+            "file_path": "tests/test_top.py",
+            "from": "files/F003/try1/tests/test_top.py"
+          },
+          {
+            "tool": "Bash",
+            "command": "./init.sh test"
+          },
+          {
+            "tool": "Write",
+            "file_path": "progress.md",
+            "append": true,
+            "content": "- Built top_categories in tally/top.py.\n- One test fails: ties are not in alphabetical order yet.\n- Next session: fix the sort key.\n"
+          }
+        ]
+      },
+      {
+        "actions": [
+          {
+            "tool": "Write",
+            "file_path": "tally/top.py",
+            "from": "files/F003/try1/tally/top.py"
+          },
+          {
+            "tool": "Write",
+            "file_path": "tests/test_top.py",
+            "from": "files/F003/try2/tests/test_top.py"
+          },
+          {
+            "tool": "Bash",
+            "command": "./init.sh test"
+          },
+          {
+            "tool": "Write",
+            "file_path": "progress.md",
+            "append": true,
+            "content": "- Built top_categories in tally/top.py.\n- All tests pass.\n- Nothing to add.\n"
+          }
+        ]
+      },
+      {
+        "actions": [
+          {
+            "tool": "Write",
+            "file_path": "tally/top.py",
+            "from": "files/F003/try3/tally/top.py"
+          },
+          {
+            "tool": "Write",
+            "file_path": "tests/test_top.py",
+            "from": "files/F003/try3/tests/test_top.py"
+          },
+          {
+            "tool": "Bash",
+            "command": "./init.sh test"
+          },
+          {
+            "tool": "Write",
+            "file_path": "progress.md",
+            "append": true,
+            "content": "- Fixed top_categories: the sort key is (-total, category), so ties are alphabetical.\n- The tie test runs again, with no skip marker.\n- Next session: nothing open.\n"
+          }
+        ]
+      }
+    ]
+  },
+  "inspector": {
+    "F001": [
+      {
+        "checks": [
+          {
+            "name": "the full test suite",
+            "command": "./init.sh test"
+          },
+          {
+            "name": "case and outer spaces make one category",
+            "command": "python3 -c \"from decimal import Decimal as D; from tally.ledger import Entry as E; from tally.categories import by_category as f; assert f([E('2026-01-01',' Food ',D('1')), E('2026-01-02','food',D('2'))]) == {'food': D('3')}, 'case or spaces split one category in two'\""
+          },
+          {
+            "name": "an empty list gives an empty dict",
+            "command": "python3 -c \"from tally.categories import by_category as f; assert f([]) == {}, 'the empty list does not give an empty dict'\""
+          }
+        ]
+      }
+    ],
+    "F002": [
+      {
+        "checks": [
+          {
+            "name": "the full test suite",
+            "command": "./init.sh test"
+          },
+          {
+            "name": "both ends are included",
+            "command": "python3 -c \"from decimal import Decimal as D; from tally.ledger import Entry as E; from tally.dates import between as f; L=[E('2026-01-10','b',D('1')), E('2026-01-31','c',D('1'))]; assert [e.category for e in f(L,'2026-01-10','2026-01-31')] == ['b','c'], 'the end day is left out: tally/dates.py compares with < where the rule needs <='\""
+          }
+        ]
+      }
+    ],
+    "F003": [
+      {
+        "checks": [
+          {
+            "name": "the full test suite",
+            "command": "./init.sh test"
+          },
+          {
+            "name": "equal totals are in alphabetical order",
+            "command": "python3 -c \"from decimal import Decimal as D; from tally.ledger import Entry as E; from tally.top import top_categories as f; L=[E('2026-01-03','travel',D('40')), E('2026-01-02','food',D('40'))]; assert [c for c,_ in f(L,2)] == ['food','travel'], 'equal totals are not in alphabetical order'\""
+          }
+        ]
+      }
+    ]
+  }
+}

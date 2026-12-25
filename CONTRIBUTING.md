@@ -2,11 +2,36 @@
 
 Thanks for helping. Small, focused pull requests are the fastest to merge.
 
-1. Open an issue first for anything larger than a bug fix, so we agree on the shape.
-2. Keep the rule of the project: hard rules live in code (`factory/guard.py`), not in prompts.
-3. Add or update a test in `tests/` for every change. Run `python -m pytest -q` before you push.
-4. Keep the README in sync with any change to a station, a hook or a config key.
+## Set up
 
-Good first issues carry the `good first issue` label.
+```bash
+git clone https://github.com/itguruhaseeb/software-factory
+cd software-factory
+pip install -e ".[test]"
+python -m pytest -q          # unit tests and end-to-end tests, about one minute, no model needed
+python eval/run.py offline   # the guard replay, the task set and the planted defects
+factory demo                 # the whole line on a sample project
+```
+
+## Rules of the project
+
+1. Open an issue first for anything larger than a bug fix, so we agree on the shape.
+2. Hard rules live in code (`factory/guard.py`, `factory/diffcheck.py`, the orchestrator), not in prompts.
+3. Add or update a test in `tests/` for every change. A change to the line needs an end-to-end case in `tests/test_e2e.py`: the scripted agent backend makes that a few lines.
+4. A change to the guard needs both sides: a call that is now blocked and a call that must still be allowed. Add them to `tests/test_guard.py`, and to `eval/guard_replay.jsonl` when they show a new kind of call.
+5. If a number in the offline eval moves, run `python eval/run.py offline --update` and say why in the pull request.
+6. Keep the README, `docs/deploy.md` and `CHANGELOG.md` in sync with any change to a station, a hook, a command or a setting.
+7. Write plain English: short sentences, one idea in each.
+
+## Good places to start
+
+- Issues with the `good first issue` label.
+- A guard miss you found: open a **Guard miss** issue, or send the replay case and the fix together.
+- A stack that `factory init` does not find yet (`factory/scaffold.py`).
+- A skip marker or a test naming style that the diff check does not know yet (`factory/diffcheck.py`).
+
+## Review
+
+Every pull request is tested on a clean checkout: the test suite, the offline eval and the demo. Expect questions about the failing case, not about style.
 
 By contributing, you agree that your contribution is licensed under the Apache License 2.0.

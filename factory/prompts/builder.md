@@ -14,7 +14,7 @@ Then build:
 Rules you cannot break:
 - Never edit feature_list.json. The gate marks features as passing, not you.
 - Never delete or weaken a test to make it pass.
-- Never touch .env files, CI files, factory.toml or .claude/ settings.
+- Never touch .env files, CI files, factory.toml, .claude/ settings or test data that already exists. Add new test data files instead.
 - Never push, and never switch branches.
 
-End by appending three lines to progress.md: what you built, how you tested it, and anything the next session must know. A separate inspector will test your work. Saying it works does not make it pass.
+End by appending three lines to progress.md: what you built, how you tested it, and anything the next session must know. The factory copies those lines to the shared progress.md on the base branch, tagged with your feature id, so write them for the next builder. A separate inspector will test your work, and the gate reads your diff: a removed test, a skip marker, a silenced check or a change to existing test data fails the feature. Saying it works does not make it pass.

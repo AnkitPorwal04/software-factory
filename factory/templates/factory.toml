@@ -1,0 +1,33 @@
+# Settings for the software factory. Keep this file in the root of the repository the factory works on.
+# No agent can change it: the guard blocks every write to factory.toml.
+[factory]
+test_command = "./init.sh test"   # the gate. Exit 0 means pass.
+gate_runs = 3                     # run the tests this many times at the gate; any failed run fails the feature
+gate_timeout_s = 1800             # a test run that takes longer fails
+diff_checks = true                # the gate also reads the diff: removed tests, skip markers, changed test data
+parallel_builders = 3
+max_features_per_run = 3
+max_tries = 3                     # after this many failed tries a feature waits for a person
+builder_max_turns = 60
+inspector_max_turns = 30
+builder_budget_usd = 5.0          # hard spend limit for one builder run
+inspector_budget_usd = 2.0
+run_timeout_s = 3600
+# model = "claude-..."           # leave unset to use the SDK default
+merge = "branch"                  # "branch" leaves factory/<id> for a pull request; "local" merges into base_branch
+base_branch = "main"
+remote = "origin"
+
+# Package hosts that pip, npm and yarn may install from (a host also covers its subdomains).
+# Remove the comment to replace the default list; add your private mirror here.
+# allowed_registries = ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org", "registry.yarnpkg.com"]
+
+# Hosts a command may send data to (POST, upload, scp). Local addresses are always allowed.
+# allowed_hosts = ["staging.internal.example.com"]
+
+# Extra files and folders that no agent may write. Globs. factory.toml, CI files, .env files,
+# .claude/ settings and the audit log are always protected.
+# protected_paths = ["migrations/**", "infra/**"]
+
+# Existing test data. A builder may add files here, but may not change one that is already on base_branch.
+# fixture_paths = ["tests/data/**", "tests/fixtures/**", "**/__snapshots__/**"]

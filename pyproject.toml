@@ -3,22 +3,50 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "software-factory"
-version = "0.2.0"
-description = "A starter kit for an autonomous software factory with Claude: intake, plan, build, inspect, gate."
+name = "claude-software-factory"
+dynamic = ["version"]
+description = "An autonomous software factory with Claude: intake, plan, build, inspect, gate. With guard hooks, an audit log and an offline evaluation kit."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "Apache-2.0" }
+authors = [{ name = "Haseeb Afsar" }]
+keywords = ["claude", "claude-code", "agent-sdk", "ai-agents", "autonomous-agents", "software-factory", "guardrails"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: Apache Software License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development :: Build Tools",
+  "Topic :: Software Development :: Quality Assurance",
+]
 dependencies = ["claude-agent-sdk>=0.1.0"]
+
+[project.urls]
+Homepage = "https://github.com/itguruhaseeb/software-factory"
+Source = "https://github.com/itguruhaseeb/software-factory"
+Issues = "https://github.com/itguruhaseeb/software-factory/issues"
+Changelog = "https://github.com/itguruhaseeb/software-factory/blob/main/CHANGELOG.md"
+Essay = "https://haseebafsar.substack.com/p/build-a-software-factory-with-claude"
 
 [project.optional-dependencies]
 test = ["pytest>=8"]
 
+[project.scripts]
+factory = "factory.cli:main"
+
 [tool.setuptools]
-packages = ["factory", "factory.prompts"]
+packages = ["factory", "factory.prompts", "factory.templates", "factory.demo_project"]
+
+[tool.setuptools.dynamic]
+version = { attr = "factory.__version__" }
 
 [tool.setuptools.package-data]
 "factory.prompts" = ["*.md"]
+"factory.templates" = ["*", "claude/*", "claude/hooks/*"]
+"factory.demo_project" = ["script.json", "app/*", "app/*/*", "files/*/*", "files/*/*/*", "files/*/*/*/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]   # the task tests under eval/ run only through eval/run.py

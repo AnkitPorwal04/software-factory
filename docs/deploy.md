@@ -1,0 +1,201 @@
+# Deploy and integrate
+
+This page covers the ways to run the factory, how it connects to other tools, and every setting. Start with `factory demo` if you have not seen a run yet.
+
+## 1. On one machine
+
+```bash
+npm install -g @anthropic-ai/claude-code
+pip install "claude-software-factory @ git+https://github.com/itguruhaseeb/software-factory"
+export ANTHROPIC_API_KEY=...
+
+cd path/to/your-repo
+factory init
+factory doctor --run-tests
+factory run --request "what to build"
+```
+
+`factory init` writes three files and never replaces one that is already there:
+
+| File | What it is for |
+| --- | --- |
+| `factory.toml` | The settings. `base_branch` is set to the branch you are on |
+| `init.sh` | One entry point: `./init.sh setup`, `./init.sh test`, `./init.sh dev`. The gate runs `./init.sh test` |
+| `CLAUDE.md` | A short map of the project for every agent |
+
+Check `init.sh` first. The gate is only as good as the command it runs. If your stack was not found, the template's `test` fails on purpose until you fill it in.
+
+Run `factory run` again whenever you want the next features built. Each run picks up to `max_features_per_run` failing features that are not waiting for review.
+
+## 2. In a container
+
+```bash
+docker build -t software-factory .
+docker run --rm software-factory demo --clean
+
+docker run --rm -it \
+  -u "$(id -u):$(id -g)" -e HOME=/tmp \
+  -e ANTHROPIC_API_KEY \
+  -v "$PWD":/work \
+  software-factory run --request "what to build"
+```
+
+The image holds Python, git, Node.js, the Claude Code CLI and the factory. `-u` makes the files in your repository keep your user id.
+
+A container is the start of a wall around the agent, not the whole wall. For a repository that matters, also give the container no host credentials, mount `factory.toml`, the CI files and the existing tests read-only, and send traffic through a proxy that holds an allow list. `sandbox/README.md` has the checks, and `sandbox/wall_check.py` tests them from the inside.
+
+## 3. GitHub Actions
+
+```bash
+factory init --ci github
+git add -A && git commit -m "Set up the software factory" && git push
+```
+
+That writes `.github/workflows/factory.yml`:
+
+```yaml
+name: software-factory
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      request:
+        description: "Product request (only used when feature_list.json does not exist)"
+        required: false
+permissions:
+  contents: write
+  pull-requests: write
+concurrency:
+  group: software-factory
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: itguruhaseeb/software-factory@v0
+        with:
+          request: ${{ inputs.request }}
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+```
+
+Then:
+
+1. Add the `ANTHROPIC_API_KEY` secret (Settings, Secrets and variables, Actions).
+2. Allow Actions to create pull requests (Settings, Actions, General, Workflow permissions).
+3. Protect your base branch with required checks, so a person or CI merges each pull request.
+4. Start the first run by hand from the Actions tab, with your request.
+
+Each run opens one pull request per passing feature. The description lists the done rules and what checked them. A feature with an open pull request is not built again. To send a feature back to the factory, close its pull request and delete the `factory/<id>` branch.
+
+**Protected base branch.** The factory pushes its run log (`progress.md` and `factory_state.json`) to the base branch after each run. If branch protection refuses that push, the workflow prints a warning, the features still get their pull requests, but tries are not counted between runs. Until the state branch on the roadmap is built, allow the workflow's token to push to the base branch, or run the factory on a branch of its own and set `base_branch` to it.
+
+Action inputs:
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `request` | empty | Product request, used only when there is no plan yet |
+| `anthropic-api-key` | empty | The model key. Leave empty when the job sets cloud provider variables |
+| `working-directory` | `.` | The repository the factory works on |
+| `open-pull-requests` | `true` | Push passing branches and open pull requests |
+| `push-run-log` | `true` | Push the run log to the base branch |
+| `python-version` | `3.12` | |
+| `node-version` | `22` | |
+| `agent`, `agent-script` | empty | `scripted` and a script file, for a smoke test with no model |
+
+The output `exit-code` is 0 when every built feature passed and 1 when one failed. The step itself fails only when the factory could not run (2 or 3).
+
+## 4. Other CI systems
+
+Any runner with Python 3.11+, git and Node.js works. The job is three commands:
+
+```bash
+pip install "claude-software-factory @ git+https://github.com/itguruhaseeb/software-factory"
+npm install -g @anthropic-ai/claude-code
+factory run || [ $? -eq 1 ]      # 1 means a feature failed its checks, which is normal
+```
+
+After that, push each `factory/*` branch and open a merge request for it with your platform's tool. `factory pr-body <id>` prints the description.
+
+## 5. Claude on Amazon Bedrock or Google Vertex AI
+
+The factory starts the Claude Code CLI through the Agent SDK, so the CLI's own provider settings apply. Set them in the environment of the run and leave `ANTHROPIC_API_KEY` unset:
+
+```bash
+export CLAUDE_CODE_USE_BEDROCK=1    # with your AWS region and credentials
+# or
+export CLAUDE_CODE_USE_VERTEX=1     # with your Google Cloud project and region
+```
+
+Set `model` in `factory.toml` to the model id your provider uses. `factory doctor` reports which credentials it sees.
+
+## 6. Claude Code hooks, without the factory line
+
+The guard and the stop gate also work in interactive or headless Claude Code:
+
+```bash
+factory init --claude-hooks
+```
+
+That writes `.claude/settings.json` and two hooks. The guard hook reads the allow lists from `factory.toml`. It needs the factory package in the Python that `python3` starts. If the package is missing, the hook blocks every call and says why.
+
+## Connect it to other tools
+
+| Need | Use |
+| --- | --- |
+| State for a dashboard | `factory status --json`: every feature with its state (`passing`, `in review`, `queued`, `blocked`), tries, last failure, and the last run |
+| The last run | `.factory/last_run.json`: start time, seconds, cost, and each feature's result |
+| A report for people | `factory report` writes `.factory/report.html`, one file with no outside assets |
+| Chat | `FACTORY_WEBHOOK_URL`: the run summary is posted as JSON with a `text` field. Slack and Teams incoming webhooks accept it |
+| Audit | `.factory/audit.jsonl`: one line per tool call with `t`, `role`, `feature`, `tool`, `file`, `command`, `id`, `session`, `blocked`, and `reason` for blocked calls |
+| Gate history | `.factory/gate.jsonl`: every test run and every diff check |
+| Add work | `factory add "what a user can do" --step "a done rule"`, or edit `feature_list.json` by hand |
+| A request from a document | `factory run --request-file PRD.md` |
+| Your own agent runner | `agent = "package.module:function"`: an async function that takes a `factory.agents.AgentJob` and returns a `RunResult` |
+
+Exit codes of `factory run`: 0 every built feature passed (or there was nothing to build), 1 at least one feature failed, 2 the repository or the settings are not ready, 3 the agent backend could not start. On 2 and 3 no feature is charged a try.
+
+## Settings (`factory.toml`)
+
+All keys go under `[factory]`. A wrong type or value stops the run with a clear message. An unknown key gives a warning.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `test_command` | `./init.sh test` | The gate. Exit 0 means pass |
+| `gate_runs` | 3 | How many times the tests must pass in a row |
+| `gate_timeout_s` | 1800 | Time limit for one test run |
+| `diff_checks` | true | The gate fails a removed test, a new skip marker, a silenced check or changed test data |
+| `parallel_builders` | 3 | Builders at the same time, each in its own worktree |
+| `max_features_per_run` | 3 | Features one run picks up |
+| `max_tries` | 3 | Failed tries before a feature waits for a person |
+| `builder_max_turns` / `inspector_max_turns` | 60 / 30 | Turn limits |
+| `builder_budget_usd` / `inspector_budget_usd` | 5.0 / 2.0 | Spend limit for one agent run |
+| `run_timeout_s` | 3600 | Time limit for one agent run |
+| `model` | unset | Model id. Unset uses the SDK default |
+| `merge` | `branch` | `branch` leaves `factory/<id>` for a pull request. `local` merges into `base_branch` and tests the merged result |
+| `base_branch` | `main` | The branch work starts from |
+| `remote` | `origin` | The remote that holds review branches |
+| `agent` | `claude` | `claude`, `scripted`, or `module:function` |
+| `agent_script` | unset | Script file for `scripted` |
+| `allowed_registries` | PyPI, npm, Yarn | Package hosts installs may use |
+| `allowed_hosts` | local addresses | Hosts a command may send data to |
+| `protected_paths` | empty | Extra globs no agent may write |
+| `fixture_paths` | common test data folders | Existing files here are read-only to builders |
+
+The environment variables `FACTORY_AGENT` and `FACTORY_AGENT_SCRIPT` override `agent` and `agent_script`.
+
+## Troubleshooting
+
+| What you see | What to do |
+| --- | --- |
+| `The repository is on X, but base_branch is Y` | Switch to the base branch, or set `base_branch` |
+| `merge = "local" needs a clean working tree` | Commit or stash your changes |
+| `The Claude Code CLI was not found` | `npm install -g @anthropic-ai/claude-code` |
+| `The model API refused the credentials` | Check the key or the provider variables. No try was used up |
+| Every feature fails at the gate | Run `./init.sh test` on the base branch yourself. `factory doctor --run-tests` does the same |
+| A feature says `waits for a person` | It is out of tries. Read its last failure in `factory status`, fix the done rules or the code, then lower its `tries` in `factory_state.json` |
+| A stopped run left worktrees behind | `git worktree prune`, then delete `.factory/worktrees` |

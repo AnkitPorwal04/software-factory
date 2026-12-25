@@ -1,6 +1,6 @@
 # Put a wall around the agent first
 
-Run a write-capable agent only inside a wall. The guard in `factory/guard.py` is not that wall. It matches patterns, and `python eval/run.py guard` shows that it misses 11 of 26 calls that must be blocked.
+Run a write-capable agent only inside a wall. The guard in `factory/guard.py` is not that wall. It reads commands, and `python eval/run.py guard` shows the calls it still misses: it cannot read a script file before the agent runs it, and it cannot tell data in a web address from a normal download.
 
 A git worktree is not a wall either. It separates the files of one run from the files of another. Every builder still runs as you, on your machine, with your credentials and your network.
 

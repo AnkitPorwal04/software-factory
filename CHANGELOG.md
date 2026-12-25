@@ -1,0 +1,60 @@
+# Changelog
+
+All notable changes to this project are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may change behavior.
+
+## [0.3.0] - 2026-12-25
+
+The first release that was tested end to end as a whole line, with scripted agents, at up to 100 features in one run.
+
+### Fixed
+
+- **Review branches conflicted with the base branch on every pull request.** Each `factory/<id>` branch carried the builder's lines in `progress.md`, and the base branch appends to the same file on every run. Branches now carry the feature only. The builder's notes are copied to the base branch, tagged with the feature id and the try (#11).
+- **A fresh clone built features that already had an open pull request.** The factory only looked for local `factory/*` branches. It now also sees branches on the remote, so a CI run does not spend money on work that waits for review.
+- A test command that went over the time limit crashed the whole run. It now fails that feature (`gate_timeout_s`).
+- An error in one feature stopped every other feature in the run. Each feature now fails or passes alone.
+- With `merge = "local"`, a merge conflict between two features in one run crashed the run and left a half-finished merge. The merge is now undone and the feature fails with the reason.
+- A plan without `init.sh` or `progress.md` was never committed, so builders could not see the feature list.
+- Test leftovers (`__pycache__`, `.pytest_cache`, `node_modules`) could be committed into a feature branch.
+- The gate blocked the event loop, so builders did not run in parallel while a gate ran.
+- The package version was `0.1.0` in code and `0.2.0` in `pyproject.toml`.
+
+### Added
+
+- **`factory` command** with `init`, `doctor`, `demo`, `run`, `add`, `status --json`, `report` and `pr-body`.
+- **`factory demo`**: the whole line on a bundled sample project, with scripted agents. No model, no key, no cost.
+- **`factory init`**: writes `factory.toml`, `init.sh` and `CLAUDE.md`, finds the stack (Python, Node.js, Go, Rust, Java, Ruby, Make) and the base branch. `--ci github` adds a scheduled workflow, `--claude-hooks` installs the Claude Code hooks.
+- **`factory doctor`**: checks git, the base branch, `factory.toml`, the test command, the agent backend and credentials before a run spends money.
+- **`factory report`**: a one-page HTML report of features, spend, gate runs and guard blocks.
+- **Agent backends** (`agent` in `factory.toml`): `claude`, `scripted`, or your own `module:function`. Every backend runs behind the same guard and audit log.
+- **GitHub Action** (`action.yml`) and a **Dockerfile**.
+- **Diff check at the gate** (`diff_checks`): a removed test, a new skip marker, a silenced check or changed test data fails the feature (#7 in part, #17, #19).
+- **Merged result is tested again** with `merge = "local"` when another feature landed first (#20 for local merges).
+- **Guard, word by word**: git options, split flags and `+` refspecs (#22); shell writes to protected files (#13); reads of secrets and the environment (#14); sends to hosts that are not on `allowed_hosts` (#5); existing test data is read-only (#17); the audit log and `.factory/` are protected (#23); a task branch whose name contains `main` is no longer blocked.
+- **Audit log** in the main repository, with the call id, the session id, and blocked calls with their reason (#18, #23).
+- **Tamper check** also fails a feature when the builder adds features (#10).
+- **`factory_state.json`** holds tries and the last failure. `feature_list.json` holds the plan and the pass marks only. Old files with `tries` and `last_reason` still load.
+- **Run summary** in `.factory/last_run.json`, and a webhook (`FACTORY_WEBHOOK_URL`) for Slack, Teams or your own service.
+- **Exit codes**: 0 passed, 1 a feature failed, 2 not ready, 3 the agent backend is not available. No try is used up on 2 or 3.
+- `factory.toml` is checked on load: wrong types and values give a clear error, unknown keys give a warning.
+- New settings: `gate_timeout_s`, `diff_checks`, `remote`, `agent`, `agent_script`, `allowed_hosts`, `protected_paths`, `fixture_paths`.
+- End-to-end tests of the whole line (`tests/test_e2e.py`). 79 tests in total.
+
+### Changed
+
+- The package is named `claude-software-factory` (the name `software-factory` on PyPI belongs to another project). The import name is still `factory`.
+- `templates/` moved to `factory/templates/`, so `factory init` works from an installed package.
+- The Claude Code guard hook blocks when the factory package cannot be imported. Before, it allowed every call.
+- The offline eval now replays 78 tool calls (was 46). The guard blocks 42 of 44 (was 15 of 26) and allows 34 of 34 (was 19 of 20). The gate catches 4 of 6 planted defects (was 1 of 6).
+
+## [0.2.0] - 2026-12-23
+
+- Repeated gate runs: `gate_runs` (default 3), each run logged to `.factory/gate.jsonl` (#15).
+- Cost report per run in `progress.md` (#1).
+- Registry allow list for package installs (#3).
+- Evaluation kit and the wall check (second edition companion).
+
+## [0.1.0] - 2026-12-07
+
+- First release with the Blast Radius essay: planner, parallel builders in git worktrees, the gate, the read-only inspector, guard hooks for the Agent SDK and for Claude Code.
+
+[0.3.0]: https://github.com/itguruhaseeb/software-factory/releases/tag/v0.3.0

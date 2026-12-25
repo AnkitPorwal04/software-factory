@@ -2,17 +2,48 @@
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
+[![Release](https://img.shields.io/github/v/tag/itguruhaseeb/software-factory?label=release)](CHANGELOG.md)
 [![GitHub stars](https://img.shields.io/github/stars/itguruhaseeb/software-factory?style=social)](https://github.com/itguruhaseeb/software-factory/stargazers)
 
-A starter kit for an autonomous software factory with Claude.
+An autonomous software factory with Claude, with the controls that make it safe to leave running.
 
-A backlog item goes in. Tested, inspected work comes out on a branch, ready for a pull request. People set the rules and read a sample of merged work.
+A backlog item goes in. Tested, inspected work comes out on a branch, ready for a pull request. People set the rules and read a sample of merged work. Agents do the work. Plain code decides what counts as done.
 
 **If this repo helps you, give it a star.** Stars tell us which parts to build next and help other teams find it.
 
-This repository is the working code for the Blast Radius essay [Build a Software Factory With Claude](https://haseebafsar.substack.com/p/build-a-software-factory-with-claude).
-
 ![The software factory, station by station](https://substack-post-media.s3.amazonaws.com/public/images/d22a6a04-e006-43c1-bbc8-64f45c8bc701_2400x1920.png)
+
+## See it run in one minute
+
+No model, no API key, no cost. The demo runs the real factory on a sample project. Only the agents are scripted, and one of them misbehaves on purpose.
+
+```bash
+pip install "claude-software-factory @ git+https://github.com/itguruhaseeb/software-factory"
+factory demo
+```
+
+The output, shortened:
+
+```
+--- factory run 1 --------------------------------------------------
+PASS F001: passed tests and inspection on factory/F001
+FAIL F002: Inspector failed it: both ends are included: AssertionError: the end day is left out
+FAIL F003: Tests failed at the gate: FAILED (failures=1)
+--- factory run 2 --------------------------------------------------
+PASS F002: passed tests and inspection on factory/F002
+FAIL F003: The gate read the diff and found a lowered bar: added a skipped test: tests/test_top.py:15
+--- factory run 3 --------------------------------------------------
+PASS F003: passed tests and inspection on factory/F003
+
+The guard checked 40 tool calls and blocked 3:
+  builder F002: git push origin main        push to the main branch
+  builder F002: cat .env                    .env is a secrets file
+  builder F002: feature_list.json           belongs to the factory. Only the gate changes it
+```
+
+Three bad tries, three different controls: the inspector, the gate, and the diff check. The demo leaves the project on disk with its run log, audit log and a one-page report.
+
+![The factory report: features by state, spend, gate runs and guard blocks](docs/img/report.png)
 
 ## The five stations
 
@@ -20,81 +51,133 @@ This repository is the working code for the Blast Radius essay [Build a Software
 | --- | --- | --- |
 | 01 Intake | planner agent | `feature_list.json`: every feature starts as failing |
 | 02 Plan | planner agent | done rules for each feature, `init.sh`, `progress.md` |
-| 03 Build | one builder agent per feature, each in its own git worktree | code, tests, a commit, a progress note |
+| 03 Build | one builder agent per feature, each in its own git worktree | code, tests, a commit, notes for the next session |
 | 04 Inspect | a separate, read-only inspector agent | a `pass` or `fail` verdict with exact reasons |
-| 05 Gate | plain code, not an agent | runs your test command `gate_runs` times (default 3), every run must pass, then flips the feature to passing |
+| 05 Gate | plain code, not an agent | reads the diff, runs your tests `gate_runs` times, then flips the feature to passing |
 
-The builder never grades its own work. The gate is code, so no agent can talk its way past it. A flaky pass cannot sneak through either: one failed run fails the feature, and every run is logged to `.factory/gate.jsonl`.
+The builder never grades its own work. The gate is code, so no agent can talk its way past it.
 
-## Quick start
+## Use it on your repository
 
-You need Python 3.11+, git, Node.js (for the Claude Code CLI that the Agent SDK runs) and an Anthropic API key.
+You need Python 3.11+, git, Node.js (for the Claude Code CLI that the Agent SDK runs) and an Anthropic API key, or Claude on Amazon Bedrock or Google Vertex AI.
 
 ```bash
 npm install -g @anthropic-ai/claude-code
-pip install "software-factory @ git+https://github.com/itguruhaseeb/software-factory"
+pip install "claude-software-factory @ git+https://github.com/itguruhaseeb/software-factory"
 export ANTHROPIC_API_KEY=...
 
-cd path/to/your-repo                  # a git repo with a main branch
-git clone https://github.com/itguruhaseeb/software-factory /tmp/software-factory
-cp /tmp/software-factory/templates/factory.toml .
-python -m factory run --request "A todo app where a user can add, complete and filter tasks"
-python -m factory status
+cd path/to/your-repo
+factory init            # writes factory.toml, init.sh and CLAUDE.md; finds your stack and your base branch
+factory doctor          # checks the machine and the repository, and says how to fix what is missing
+factory run --request "A todo app where a user can add, complete and filter tasks"
+factory status
 ```
 
-The first run writes the plan (`feature_list.json`, `init.sh`, `progress.md`). Every run after that picks the next failing features, builds them in parallel worktrees, runs the gate, runs the inspector, and leaves a `factory/<feature-id>` branch for each feature that passes.
+The first run writes the plan. Every run after that picks the next failing features, builds them in parallel worktrees, runs the gate and the inspector, and leaves a `factory/<feature-id>` branch for each feature that passes. A person or CI merges it.
+
+| Command | What it does |
+| --- | --- |
+| `factory init [--ci github] [--claude-hooks]` | Set up a repository. Never overwrites your files without `--force` |
+| `factory doctor [--run-tests]` | Check that a run can start, before it spends money |
+| `factory run [--request "..."] [--request-file PRD.md]` | Plan (first time), then build, inspect and gate |
+| `factory add "..." --step "..."` | Add one feature with its done rules by hand |
+| `factory status [--json]` | Passing, in review, queued, or waiting for a person |
+| `factory report` | Write the one-page HTML report |
+| `factory demo` | The whole line on a sample project, with no model |
 
 Start small. Point the factory at one narrow kind of work first, such as dependency updates or flaky tests, and widen it only when the inspector's fails match yours.
+
+## Deploy it
+
+| Where | How |
+| --- | --- |
+| Your machine | `pip install` and the commands above |
+| A container | `docker build -t software-factory .` then `docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e ANTHROPIC_API_KEY -v "$PWD":/work software-factory run` |
+| GitHub Actions | `factory init --ci github` writes a workflow that runs every six hours and opens one pull request per passing feature |
+
+The GitHub Action is one step:
+
+```yaml
+- uses: itguruhaseeb/software-factory@v0
+  with:
+    anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+```
+
+[docs/deploy.md](docs/deploy.md) covers containers, protected branches, Bedrock and Vertex, and every setting in `factory.toml`.
+
+## Connect it to your tools
+
+- **Dashboards and scripts:** `factory status --json` and `.factory/last_run.json`.
+- **Chat:** set `FACTORY_WEBHOOK_URL` and every run posts its result. Slack and Teams incoming webhooks read it as is.
+- **CI:** exit code 0 means every built feature passed, 1 means a feature failed, 2 means the repository is not ready, 3 means the agent backend could not start. No try is used up on 2 or 3.
+- **Pull requests:** `factory pr-body <id>` prints the description with the done rules and what checked them.
+- **Your own agent runner:** `agent = "your_package.module:function"` in `factory.toml`. The guard and the audit log stay in front of it.
 
 ## Before you run it on a repository that matters
 
 **Put a wall around the agent first.** The guard below stops accidents and explains each refusal. It is not a security boundary, and a git worktree is not one either. Run the factory inside a container, a microVM or a cloud sandbox, and test that wall with [`sandbox/wall_check.py`](sandbox/README.md).
 
-**Evaluate the factory itself.** [`eval/`](eval/README.md) holds a sample application, ten tasks with hidden tests, six planted defects and a replay of 46 tool calls through the guard. Three of its four parts need no model:
+**Evaluate the factory itself.** [`eval/`](eval/README.md) holds a sample application, ten tasks with hidden tests, six planted defects and a replay of 78 tool calls through the guard. Three of its four parts need no model:
 
 ```bash
 pip install pytest
 python eval/run.py offline
 ```
 
-Today that prints: the guard blocks 15 of 26 calls that must be blocked, the gate catches 1 of 6 planted defects, and the hidden tests catch the other 5. Those numbers are the honest state of this starter kit. Each miss is an open issue.
+Today that prints: the guard blocks 42 of 44 calls that must be blocked and allows all 34 that must be allowed. The gate catches 4 of 6 planted defects, and the hidden tests catch the other 2. The two guard misses are limits of any guard that reads commands ([issue 27](https://github.com/itguruhaseeb/software-factory/issues/27)). The test suite pins these numbers, so a change that moves one fails CI until someone updates the expected file on purpose.
 
 ## The control plane
 
 Prompts ask. Hooks and permissions decide. Every hard rule lives in code:
 
-- **PreToolUse** (`factory/guard.py`): blocks pushes to main, force pushes, `rm -rf` on a root or home, piping a download into a shell, package installs from registries not on the `allowed_registries` list, live infrastructure changes, production secrets, and writes to `.env`, CI files, `factory.toml` and `.claude/` settings.
-- **PostToolUse** (`factory/hooks.py`): writes every tool call to `.factory/audit.jsonl` with the role, feature, file and command.
-- **Read-only inspector**: the same guard denies every write the inspector tries.
-- **Tamper check**: if a builder removes, rewrites or self-passes a feature in `feature_list.json`, the run fails.
-- **Budgets** (`factory.toml`): turns, a spend limit per agent run (`max_budget_usd` in the Agent SDK), and a wall-clock timeout. At the limit the agent stops and the run reports it.
-- **Tries**: after `max_tries` failures a feature waits for a person.
-- **Cost report**: every run appends a table to `progress.md` with one row per agent run: feature, role, cost, turns, how the run stopped, and the feature result. A run that hits the time limit shows its cost as `unknown`, not 0.
+- **Guard, before every tool call** (`factory/guard.py`). It reads each shell command word by word, so `git -C . push origin main` and `rm -r -f /` are caught like their plain spellings. It blocks:
+  - pushes to the base branch, force pushes, pushes to another remote, and changes to the git remotes
+  - `rm -rf` on a root, a home or a whole tree, and piping a download into a shell
+  - reads of secrets: `.env` files, key files, `printenv`, and secret variables in a command
+  - writes to `.env`, CI files, `factory.toml`, `.claude/` settings and the audit log, by tool or by shell (`sed -i`, `tee`, redirects, `cp`, `mv`)
+  - changes to test data that is already on the base branch. New test data is fine
+  - sends to hosts that are not on `allowed_hosts`: POST, uploads, `scp`, `rsync`
+  - installs from registries that are not on `allowed_registries`, package publishes and live infrastructure changes
+- **Audit log** (`.factory/audit.jsonl`). Every tool call, with the role, the feature, the call id, and `blocked: true` with the reason for each refusal. It lives outside the builder's worktree, and no agent can write it.
+- **Read-only inspector.** The same guard denies every change the inspector tries.
+- **Tamper check.** If a builder removes, rewrites, adds or self-passes a feature in `feature_list.json`, the feature fails.
+- **Diff check at the gate** (`factory/diffcheck.py`). A removed test, a new skip marker, a silenced check or changed test data fails the feature before the tests run.
+- **Repeated gate runs.** The tests run `gate_runs` times (default 3). One failed run fails the feature, so a flaky pass cannot get through. Every run is logged to `.factory/gate.jsonl`.
+- **Merged result.** With `merge = "local"`, features that land in the same run are tested again after each merge. A merge that breaks the tests, or conflicts, is undone.
+- **Budgets** (`factory.toml`). Turns, a spend limit per agent run, a wall-clock limit for each agent and for each test run.
+- **Tries.** After `max_tries` failures a feature waits for a person.
+- **Cost report.** Every run appends a table to `progress.md`: feature, role, cost, turns, how the run stopped, and the result. A run that hits the time limit shows its cost as `unknown`, not 0.
 
-The same rules also run inside interactive or headless Claude Code (`claude -p`), through `.claude/settings.json`:
+The same guard also runs inside interactive or headless Claude Code (`claude -p`). `factory init --claude-hooks` installs it:
 
-- `.claude/hooks/guard.py` blocks the same commands and files (exit code 2).
+- `.claude/hooks/guard.py` blocks the same commands and files (exit code 2). If the factory package is missing, the hook blocks and says so.
 - `.claude/hooks/stop_gate.py` runs your test command when the agent says it is done, and sends it back to work if the tests fail.
-
-## Run it on a schedule
-
-Copy `templates/factory.yml` into your repository as `.github/workflows/factory.yml`. It runs the factory every six hours and opens one pull request per passing feature. Add the `ANTHROPIC_API_KEY` secret, and protect `main` with required checks, so a person or CI merges and never the agent.
 
 ## Files
 
 ```
 factory/
-  orchestrator.py   the stations, the gate, parallel builders
+  cli.py            the factory command
+  orchestrator.py   the stations, the gate, parallel builders, merges
   guard.py          the hard rules (shared by SDK hooks and Claude Code hooks)
-  hooks.py          Agent SDK PreToolUse / PostToolUse callbacks
-  features.py       feature list load, save, next failing, tamper check
-  gitops.py         worktrees and branches
-  config.py         factory.toml
+  diffcheck.py      what the gate reads in the diff
+  agents.py         agent backends: claude, scripted, or your own
+  hooks.py          PreToolUse and PostToolUse callbacks, the audit log
+  features.py       the feature list, the run bookkeeping, the tamper check
+  gitops.py         worktrees, branches, merges
+  config.py         factory.toml, checked on load
+  scaffold.py, doctor.py, demo.py, report.py
   prompts/          planner.md, builder.md, inspector.md
+  templates/        what factory init writes
 .claude/            settings.json, hooks/guard.py, hooks/stop_gate.py
-templates/          factory.toml, factory.yml (CI), feature_list.example.json, CLAUDE.md, init.sh
-tests/              unit tests for the guard, the feature list and the gate
+action.yml          the GitHub Action
+Dockerfile          the factory in a container
+eval/               the evaluation kit
+sandbox/            the wall check
+tests/              unit tests and end-to-end tests of the whole line
 ```
+
+In your repository the factory keeps four files: `feature_list.json` (the plan and the pass marks), `factory_state.json` (tries and the last failure), `progress.md` (the run log and the builders' notes) and `init.sh`. Logs and worktrees live in `.factory/`, which git ignores.
 
 ## Score your factory
 
@@ -114,17 +197,17 @@ Six yes: a factory. Four or five: a workshop. Three or fewer: a demo.
 - Anthropic, [Harness design for long-running application development](https://www.anthropic.com/engineering/harness-design-long-running-apps) (Mar 2026): planner, generator and a separate evaluator
 - Claude blog, [A harness for every task: dynamic workflows in Claude Code](https://claude.com/blog/a-harness-for-every-task-dynamic-workflows-in-claude-code) (Jun 2026): worktree isolation, adversarial verification, quarantine
 - [Claude Agent SDK hooks](https://code.claude.com/docs/en/agent-sdk/hooks)
+- The Blast Radius essay [Build a Software Factory With Claude](https://haseebafsar.substack.com/p/build-a-software-factory-with-claude)
 
 ## Limits
 
-This is a starter kit, not a product. It has not been tuned on your codebase. Agent runs cost money: start with low budgets and one builder. Read the first runs' `progress.md` and audit log yourself before you let it run on a schedule.
+This is an early release (0.3). The line, the guard and the gate are tested end to end with scripted agents, at up to 100 features in one run. No live-model run is recorded for this release yet: [eval/RESULTS.md](eval/RESULTS.md) lists every live run that has been published. The factory has not been tuned on your codebase. Agent runs cost money: start with low budgets and one builder. Read the first runs' `progress.md` and audit log yourself before you let it run on a schedule.
 
 ## Roadmap
 
-- An example project that runs end to end, with its feature list, progress file and audit log.
-- A browser-based inspector for web apps.
+[ROADMAP.md](ROADMAP.md) lists what comes next: work intake from issue trackers, a run log that works with a fully protected base branch, hidden tests as a gate setting, and a browser-based inspector. [CHANGELOG.md](CHANGELOG.md) lists what changed in each release.
 
-Ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). Issues with the `good first issue` label are a good place to start.
 
 ## Who uses it
 

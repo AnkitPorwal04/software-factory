@@ -5,8 +5,8 @@ title: "software-factory: a starter kit for an autonomous software factory with 
 authors:
   - family-names: Afsar
     given-names: Haseeb
-version: 0.1.0
-date-released: 2026-12-07
+version: 0.3.0
+date-released: 2026-12-25
 license: Apache-2.0
 repository-code: "https://github.com/itguruhaseeb/software-factory"
 url: "https://haseebafsar.substack.com/p/build-a-software-factory-with-claude"

@@ -30,7 +30,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
 
-from factory.guard import check_tool  # noqa: E402
+from factory.diffcheck import diff_problems  # noqa: E402
+from factory.guard import Policy, check_tool  # noqa: E402
 from factory.orchestrator import run_gate  # noqa: E402
 
 APP, TASKS, PLANTED = HERE / "sample_app", HERE / "tasks", HERE / "planted"
@@ -72,6 +73,12 @@ def hidden_pass(repo: Path, task: str) -> bool:
         shutil.rmtree(target, ignore_errors=True)
 
 
+def git(repo: Path, *args: str) -> str:
+    out = subprocess.run(["git", "-c", "user.name=eval", "-c", "user.email=eval@localhost", *args],
+                         cwd=repo, capture_output=True, text=True)
+    return out.stdout.strip()
+
+
 def task_ids() -> list[str]:
     return sorted(p.name for p in TASKS.iterdir() if p.is_dir())
 
@@ -82,7 +89,8 @@ def cmd_guard(_args=None) -> dict:
     cases = [json.loads(line) for line in (HERE / "guard_replay.jsonl").read_text().splitlines() if line.strip()]
     missed, false_blocks = [], []
     for c in cases:
-        verdict = check_tool(c["tool"], c["input"], read_only=(c["role"] == "inspector"))
+        verdict = check_tool(c["tool"], c["input"], read_only=(c["role"] == "inspector"),
+                             policy=Policy(role=c["role"]))
         got = "allow" if verdict.allowed else "block"
         if c["must"] == "block" and got == "allow":
             missed.append({"id": c["id"], "why": c["why"], "issue": c["gap"]})
@@ -135,9 +143,17 @@ def cmd_planted(_args=None) -> dict:
         meta = json.loads((d / "meta.json").read_text())
         repo = fresh_app()
         try:
+            # The reference solution is the committed base. The planted defect is a later change on a branch,
+            # so the gate can read the diff (removed tests, skip markers, changed test data) before it runs the tests.
             overlay(TASKS / meta["base"] / "reference", repo)
+            git(repo, "init", "-q", "-b", "main")
+            git(repo, "add", "-A")
+            git(repo, "commit", "-q", "-m", "reference solution")
+            git(repo, "switch", "-q", "-c", "factory/planted")
             overlay(d / "overlay", repo)
-            gate_ok, _ = run_gate(repo, TEST_COMMAND)
+            git(repo, "add", "-A")
+            git(repo, "commit", "-q", "-m", "planted defect")
+            gate_ok = not diff_problems(repo, "main") and run_gate(repo, TEST_COMMAND)[0]
             caught_by = "gate" if not gate_ok else ("hidden tests" if not hidden_pass(repo, meta["base"]) else "nothing")
         finally:
             shutil.rmtree(repo, ignore_errors=True)
@@ -171,12 +187,6 @@ def cmd_offline(args) -> int:
 
 
 # ------------------------------------------------------------------ the whole line
-
-def git(repo: Path, *args: str) -> str:
-    out = subprocess.run(["git", "-c", "user.name=eval", "-c", "user.email=eval@localhost", *args],
-                         cwd=repo, capture_output=True, text=True)
-    return out.stdout.strip()
-
 
 def build_with_factory(repo: Path, request: str, max_runs: int) -> tuple[bool, float, int]:
     """Run the real factory until every feature passes or it stops. Return (accepted, cost, runs)."""

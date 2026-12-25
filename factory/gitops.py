@@ -51,13 +51,95 @@ def branch_exists(repo: Path, branch: str) -> bool:
     return bool(git(repo, "branch", "--list", branch, check=False))
 
 
+def review_branch_exists(repo: Path, branch: str, remote: str = "origin") -> bool:
+    """Is this feature waiting for review? True for a local branch or a branch on the remote.
+
+    A fresh clone in CI has no local factory/* branches, only the remote ones.
+    Without this check the factory would build the same feature again on every run.
+    """
+    if branch_exists(repo, branch):
+        return True
+    return bool(git(repo, "branch", "--remotes", "--list", f"{remote}/{branch}", check=False))
+
+
+def is_repo(path: Path) -> bool:
+    out = subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], cwd=path, capture_output=True, text=True)
+    return out.returncode == 0 and out.stdout.strip() == "true"
+
+
+def current_branch(repo: Path) -> str:
+    """The checked-out branch. Works before the first commit. Empty for a detached HEAD."""
+    return git(repo, "symbolic-ref", "--short", "-q", "HEAD", check=False)
+
+
+def has_commits(repo: Path) -> bool:
+    return subprocess.run(["git", "rev-parse", "--verify", "-q", "HEAD"], cwd=repo, capture_output=True).returncode == 0
+
+
+def head(repo: Path) -> str:
+    return git(repo, "rev-parse", "HEAD", check=False)
+
+
+def tracked_changes(repo: Path) -> list[str]:
+    """Changed files that git tracks (untracked files are not listed)."""
+    return [line for line in git(repo, "status", "--porcelain", "--untracked-files=no", check=False).splitlines() if line]
+
+
+def exists_at(repo: Path, ref: str, path: str) -> bool:
+    return subprocess.run(["git", "cat-file", "-e", f"{ref}:{path}"], cwd=repo, capture_output=True).returncode == 0
+
+
+def restore_owned(wt: Path, base: str, paths: list[str]) -> None:
+    """Put the factory's own files back as they are on the base branch.
+
+    The review branch must carry the feature only. progress.md and
+    factory_state.json change on the base branch on every run, so a branch
+    that also changed them would conflict when a person merges it.
+    """
+    for path in paths:
+        if exists_at(wt, base, path):
+            git(wt, "checkout", base, "--", path, check=False)
+        else:
+            git(wt, "rm", "-q", "--cached", "--ignore-unmatch", path, check=False)
+            (wt / path).unlink(missing_ok=True)
+
+
+def stay_on_branch(wt: Path, branch: str) -> None:
+    """If the builder made its own branch and worked there, move the task branch to that work."""
+    if current_branch(wt) != branch:
+        git(wt, "checkout", "-q", "-B", branch, check=False)
+
+
+def abort_merge(repo: Path) -> None:
+    git(repo, "merge", "--abort", check=False)
+
+
+def reset_hard(repo: Path, ref: str) -> None:
+    git(repo, "reset", "--hard", ref, check=False)
+
+
+def delete_branch(repo: Path, branch: str) -> None:
+    git(repo, "branch", "-D", branch, check=False)
+
+
+# Files that test runs and tools leave behind. They must not end up in a feature commit.
+LOCAL_IGNORES = [".factory/", "__pycache__/", "*.py[cod]", ".pytest_cache/", ".mypy_cache/", ".ruff_cache/",
+                 ".coverage", "node_modules/", ".venv/", ".DS_Store"]
+
+
 def ignore_factory_dir(repo: Path) -> None:
-    """Keep worktrees and the audit log out of git status in every worktree."""
+    """Keep worktrees, logs and test leftovers out of git status and out of feature commits.
+
+    The patterns go to .git/info/exclude, which is local: your .gitignore is not changed.
+    """
     exclude = Path(git(repo, "rev-parse", "--git-common-dir"))
     if not exclude.is_absolute():
         exclude = repo / exclude
     exclude = exclude / "info" / "exclude"
     exclude.parent.mkdir(parents=True, exist_ok=True)
     lines = exclude.read_text().splitlines() if exclude.exists() else []
-    if ".factory/" not in lines:
-        exclude.write_text("\n".join(lines + [".factory/"]) + "\n")
+    missing = [p for p in LOCAL_IGNORES if p not in lines]
+    if missing:
+        exclude.write_text("\n".join(lines + missing) + "\n")
+
+
