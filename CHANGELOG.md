@@ -57,4 +57,4 @@ The first release that was tested end to end as a whole line, with scripted agen
 
 - First release with the Blast Radius essay: planner, parallel builders in git worktrees, the gate, the read-only inspector, guard hooks for the Agent SDK and for Claude Code.
 
-[0.3.0]: https://github.com/itguruhaseeb/software-factory/releases/tag/v0.3.0
+[0.3.0]: https://github.com/itguruhaseeb/software-factory/pull/28
