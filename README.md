@@ -32,7 +32,7 @@ You need Python 3.11+, git, Node.js (for the Claude Code CLI that the Agent SDK 
 
 ```bash
 npm install -g @anthropic-ai/claude-code
-pip install "software-factory @ git+https://github.com/itguruhaseeb/software-factory"
+pip install "claude-software-factory @ git+https://github.com/itguruhaseeb/software-factory"
 export ANTHROPIC_API_KEY=...
 
 cd path/to/your-repo                  # a git repo with a main branch
