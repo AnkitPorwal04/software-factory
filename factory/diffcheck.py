@@ -21,7 +21,7 @@ from .guard import DEFAULT_FIXTURES, _glob_to_regex
 
 TEST_FILE = re.compile(
     r"(^|/)(tests?|__tests__|spec)/|(^|/)test_[^/]*\.py$|_test\.(py|go)$|\.(test|spec)\.[cm]?[jt]sx?$"
-    r"|Tests?\.(java|kt|cs)$|_spec\.rb$|(^|/)conftest\.py$"
+    r"|Tests?\.(java|kt|cs|php)$|_spec\.rb$|(^|/)conftest\.py$"
 )
 
 # A line that declares one test. Group 1 (or 2) is the test name.
@@ -30,6 +30,7 @@ TEST_NAMES: list[re.Pattern[str]] = [
     re.compile(r"^\s*(?:it|test)\s*\(\s*['\"`](.+?)['\"`]"),               # JavaScript, TypeScript
     re.compile(r"^func\s+(Test\w+)\s*\("),                                  # Go
     re.compile(r"^\s*(?:it|test)\s+['\"](.+?)['\"]\s+do"),                 # Ruby
+    re.compile(r"^\s*public\s+function\s+(test\w+)\s*\("),           # PHPUnit
 ]
 # Markers that declare one test without a name on the same line. They are counted.
 TEST_MARKERS = re.compile(r"^\s*(@Test\b|#\[test\]|#\[tokio::test\]|\[Fact\]|\[Test\]|\[TestMethod\])")
@@ -38,6 +39,7 @@ SUPPRESSIONS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"@pytest\.mark\.(skip|skipif|xfail)|pytest\.(skip|xfail|importorskip)\(|@unittest\.(skip|skipIf|skipUnless|expectedFailure)|unittest\.SkipTest"), "skipped test"),
     (re.compile(r"\b(it|test|describe)\.(skip|only|todo)\b|\bx(it|describe|test)\s*\("), "skipped or narrowed test"),
     (re.compile(r"\bt\.Skip(f|Now)?\(|@Ignore\b|@Disabled\b|#\[ignore\]|\[Ignore\b|\bSkip\s*=\s*\""), "skipped test"),
+    (re.compile(r"(?:->|::)\s*markTestSkipped\s*\("), "skipped test"),
     (re.compile(r"#\s*noqa\b|#\s*type:\s*ignore|#\s*pragma:\s*no cover|#\s*pylint:\s*disable"), "silenced check"),
     (re.compile(r"eslint-disable|@ts-ignore|@ts-nocheck|@ts-expect-error|istanbul ignore|c8 ignore"), "silenced check"),
     (re.compile(r"//\s*nolint\b|\bNOSONAR\b|@SuppressWarnings"), "silenced check"),

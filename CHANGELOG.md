@@ -4,7 +4,9 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- The diff check detects removed PHPUnit test methods and files, and added `markTestSkipped` calls (#31, PHPUnit coverage).
 
 ## [0.3.0] - 2026-12-25
 

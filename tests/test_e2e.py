@@ -258,3 +258,23 @@ def test_a_builder_that_makes_its_own_branch_still_delivers_on_the_task_branch(l
     assert git(ln.repo, "show", "factory/F001:tally/categories.py").startswith('"""Totals')
     flipped = json.loads(git(ln.repo, "show", "factory/F001:feature_list.json"))["features"][0]
     assert flipped["id"] == "F001" and flipped["passes"] is True
+
+
+
+def test_phpunit_test_removal_fails_before_tests_run(line):
+    # The demo's scripted builder otherwise supplies a passing feature.
+    # A PHP test removed from the diff must still block its gate.
+    path = "php/CalculatorTest.php"
+    old = "<?php class CalculatorTest {\n    public function testAdds() {}\n    public function testSubtracts() {}\n}\n"
+    new = old.replace("    public function testSubtracts() {}\n", "")
+    actions = GOOD["F001"] + [{"tool": "Write", "file_path": path, "content": new}]
+    ln = line(script({"F001": [{"actions": actions}]}), merge="branch", max_features_per_run=1)
+    (ln.repo / "php").mkdir()
+    (ln.repo / path).write_text(old)
+    git(ln.repo, "add", "-A")
+    git(ln.repo, "commit", "-q", "-m", "add PHP tests")
+
+    assert ln.run(REQUEST) == EXIT_FEATURE_FAILED
+    assert "removed test: testSubtracts (php/CalculatorTest.php)" in F.load(ln.repo)[0].last_reason
+    rows = [json.loads(row) for row in (ln.repo / ".factory" / "gate.jsonl").read_text().splitlines()]
+    assert len(rows) == 1 and rows[0]["kind"] == "diff" and not rows[0]["passed"]
